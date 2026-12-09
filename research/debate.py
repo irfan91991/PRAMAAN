@@ -26,11 +26,23 @@ def select_index(raw, key, size):
     return value
 
 
-def debate(items, scenario, model):
+def debate(items, scenario, model, growth_claim=None):
     analysts = []
     cross = []
     for role, (kinds, choices) in ROLES.items():
         relevant = [i for i in items if i["kind"] in kinds]
+        comparative = None
+        if growth_claim and role in {"Business analyst", "Skeptical analyst"} and set(
+                growth_claim["evidence_ids"]) <= {i["id"] for i in relevant}:
+            if role == "Business analyst":
+                comparative = (growth_claim["text"],
+                               "Sales alone cannot establish whether profit grew or customers ordered more.",
+                               "Compare the next filing's operating margin and management's demand commentary.")
+            else:
+                comparative = ("The revenue comparison covers two periods. It leaves the next quarter's demand uncertain.",
+                               growth_claim["text"],
+                               "Check the next comparable period for a reversal and examine the reporting basis.")
+            choices = (comparative, *choices)
         if relevant and all(i["kind"] in {"news", "sentiment"} for i in relevant):
             choices = choices[1:]
         if not relevant:
@@ -51,6 +63,8 @@ def debate(items, scenario, model):
             return index, list(dict.fromkeys(ids))
 
         prompt = {"choices": [c[0] for c in choices], "evidence": relevant, "hypothetical": scenario}
+        if comparative:
+            prompt["reproduced_calculation"] = growth_claim["calculation"]
         if model:
             index, ids = model.select(role, f"As {role}, select the most defensible inference using your lens. "
                                       'Return {"choice":zero-based index,"evidence_ids":[relevant source IDs]}.',
@@ -58,6 +72,8 @@ def debate(items, scenario, model):
         else:
             index, ids = 0, [i["id"] for i in relevant[:2]]
         position, objection, change = choices[index]
+        if comparative and index == 0:
+            ids = list(dict.fromkeys([*ids, *growth_claim["evidence_ids"]]))
         analysts.append({"role": role, "position": position, "objection": objection, "change_condition": change,
                          "evidence_ids": ids})
     for role in ROLES:

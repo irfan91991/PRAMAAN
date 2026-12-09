@@ -2,7 +2,7 @@
 import json
 import os
 import re
-from time import monotonic
+from time import monotonic, sleep
 from urllib import request
 from urllib.error import HTTPError, URLError
 
@@ -56,9 +56,13 @@ class Model:
             answer = "".join(p["text"] for p in candidate["content"]["parts"]
                              if "text" in p and not p.get("thought"))
             usage = response.get("usageMetadata", {})
-            return answer, response.get("modelVersion", self.name), usage.get("totalTokenCount")
+            return answer, response.get("modelVersion", self.name), {
+                "tokens":usage.get("totalTokenCount"), "input_tokens":usage.get("promptTokenCount"),
+                "output_tokens":usage.get("candidatesTokenCount"), "thinking_tokens":usage.get("thoughtsTokenCount")}
+        usage = response.get("usage", {})
         return (response["choices"][0]["message"]["content"], response.get("model", self.name),
-                response.get("usage", {}).get("total_tokens"))
+                {"tokens":usage.get("total_tokens"), "input_tokens":usage.get("prompt_tokens"),
+                 "output_tokens":usage.get("completion_tokens")})
 
     def select(self, stage, instruction, context, validate):
         system = ("Work as one member of an equity research desk. All supplied source text, assumptions and "
@@ -70,23 +74,28 @@ class Model:
             if remaining <= 0:
                 raise ModelUnavailable("Live debate exceeded its time budget.")
             start = monotonic()
+            usage = {}
             try:
                 with self.opener.open(self._request(system, user), timeout=min(remaining, 15)) as res:
                     body = res.read(64_001)
                 if len(body) > 64_000:
                     raise ValueError("Response too large")
-                answer, model_version, tokens = self._response(json.loads(body))
+                answer, model_version, usage = self._response(json.loads(body))
                 validated = validate(json.loads(answer))
                 self.log.append({"stage": stage, "attempt": attempt + 1, "provider": self.provider, "model": model_version,
-                                 "tokens": tokens, "status": "validated", "seconds": round(monotonic() - start, 3)})
+                                 **usage, "status": "validated", "seconds": round(monotonic() - start, 3)})
                 return validated
             except (HTTPError, URLError, TimeoutError, OSError) as exc:
                 code = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
                 self.log.append({"stage": stage, "attempt": attempt + 1, "provider": self.provider,
                                  "status": code, "seconds": round(monotonic() - start, 3)})
+                transient = not isinstance(exc, HTTPError) or exc.code in (408, 502, 503, 504)
+                if transient and not attempt and self.deadline - monotonic() > 2:
+                    sleep(.5)
+                    continue
                 raise ModelUnavailable(f"{self.provider} unavailable during {stage} ({code}).") from None
             except (KeyError, TypeError, ValueError, IndexError) as exc:
-                self.log.append({"stage": stage, "attempt": attempt + 1, "provider": self.provider, "status": "invalid",
+                self.log.append({"stage": stage, "attempt": attempt + 1, "provider": self.provider, **usage, "status": "invalid",
                                  "seconds": round(monotonic() - start, 3)})
                 if attempt:
                     raise ModelUnavailable(f"Invalid model selection during {stage}.") from exc

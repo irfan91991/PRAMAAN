@@ -58,4 +58,5 @@ if __name__ == "__main__":
     parser.close()
     print(json.dumps({"title": payload["title"], "path": payload["base_path"],
                       "published": payload["first_published_at"], "updated": payload["public_updated_at"],
-                      "type": payload["document_type"], "passages": parser.rows[:2]}))
+                      "type": payload["document_type"], "passages": parser.rows[:2],
+                      "eligible_passage_count": len(parser.rows)}))

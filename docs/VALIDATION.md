@@ -25,3 +25,7 @@ A fixture calculation, source feasibility call and live end-to-end report are di
 | Model connectivity | Gemini 3.8 Flash returned HTTP 503 on generation. Gemini 3.1 Flash-Lite validated a structured response in 1.908 seconds, with 64 reported tokens. |
 | Full real-model debate on synthetic evidence | Seven validated selections, each on its first attempt. Stage token counts were 282, 285, 299, 352, 354, 352 and 1031. The judge's weights yielded a 0.40 fixture probability. |
 | Integrated live smoke | Run c623b7b58e0a5a345f2d0d13e9ca1a71 used Gemini 3.1 Flash-Lite on real GOV.UK coverage and derived sentiment. The desk reported degraded and withheld its forecast. SEC returned HTTP 403 and the equity and benchmark inputs lacked a permitted source. |
+
+## Local delivery verification, 22:16 IST
+
+The current working tree passed 49 Python tests, JavaScript syntax validation and 62/62 authored comparisons. A clean unpacked archive passed bootstrap, fixture and evaluation. The rebuilt container passed fixture runs with both SQLite and PostgreSQL. Two fresh container live runs retrieved filing and news evidence. The second completed Gemini analysis and withheld the forecast on missing authorized market references. Run IDs, resource settings and media details are in [HANDOFF.md](HANDOFF.md).

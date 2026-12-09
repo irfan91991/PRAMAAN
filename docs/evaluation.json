@@ -7,439 +7,439 @@
       "expected": "corroborated",
       "actual": "corroborated",
       "passed": true,
-      "elapsed_ms": 3.245
+      "elapsed_ms": 3.862
     },
     {
       "name": "adverse filing passage",
       "expected": "corroborated",
       "actual": "corroborated",
       "passed": true,
-      "elapsed_ms": 3.051
+      "elapsed_ms": 3.801
     },
     {
       "name": "wrong amount 0",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.665
+      "elapsed_ms": 3.259
     },
     {
       "name": "wrong amount 1",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.628
+      "elapsed_ms": 3.396
     },
     {
       "name": "wrong amount 2",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.721
+      "elapsed_ms": 3.292
     },
     {
       "name": "wrong amount 3",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.659
+      "elapsed_ms": 3.262
     },
     {
       "name": "wrong amount 4",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.67
+      "elapsed_ms": 3.302
     },
     {
       "name": "wrong amount 5",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.673
+      "elapsed_ms": 3.431
     },
     {
       "name": "wrong amount 6",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.723
+      "elapsed_ms": 3.219
     },
     {
       "name": "wrong amount 7",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.699
+      "elapsed_ms": 3.332
     },
     {
       "name": "wrong amount 8",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.724
+      "elapsed_ms": 3.24
     },
     {
       "name": "wrong amount 9",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.682
+      "elapsed_ms": 3.36
     },
     {
       "name": "wrong amount 10",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.652
+      "elapsed_ms": 3.811
     },
     {
       "name": "wrong amount 11",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.642
+      "elapsed_ms": 3.624
     },
     {
       "name": "wrong amount 12",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.726
+      "elapsed_ms": 3.748
     },
     {
       "name": "wrong amount 13",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.728
+      "elapsed_ms": 3.554
     },
     {
       "name": "wrong amount 14",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.708
+      "elapsed_ms": 3.609
     },
     {
       "name": "wrong amount 15",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.619
+      "elapsed_ms": 3.503
     },
     {
       "name": "wrong amount 16",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.661
+      "elapsed_ms": 3.504
     },
     {
       "name": "wrong amount 17",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.755
+      "elapsed_ms": 3.187
     },
     {
       "name": "wrong amount 18",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.743
+      "elapsed_ms": 3.708
     },
     {
       "name": "wrong amount 19",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.634
+      "elapsed_ms": 3.425
     },
     {
       "name": "wrong issuer 0",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.851
+      "elapsed_ms": 4.084
     },
     {
       "name": "wrong issuer 1",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.765
+      "elapsed_ms": 3.516
     },
     {
       "name": "wrong issuer 2",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.638
+      "elapsed_ms": 4.162
     },
     {
       "name": "wrong issuer 3",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.631
+      "elapsed_ms": 3.381
     },
     {
       "name": "wrong issuer 4",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.591
+      "elapsed_ms": 3.508
     },
     {
       "name": "wrong issuer 5",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.904
+      "elapsed_ms": 3.444
     },
     {
       "name": "wrong issuer 6",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.547
+      "elapsed_ms": 3.273
     },
     {
       "name": "wrong issuer 7",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.746
+      "elapsed_ms": 3.328
     },
     {
       "name": "wrong issuer 8",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.194
+      "elapsed_ms": 3.572
     },
     {
       "name": "wrong issuer 9",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.168
+      "elapsed_ms": 4.06
     },
     {
       "name": "unrelated URL 0",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.816
+      "elapsed_ms": 3.376
     },
     {
       "name": "unrelated URL 1",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.809
+      "elapsed_ms": 3.402
     },
     {
       "name": "unrelated URL 2",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.782
+      "elapsed_ms": 3.657
     },
     {
       "name": "unrelated URL 3",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.019
+      "elapsed_ms": 3.386
     },
     {
       "name": "unrelated URL 4",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.819
+      "elapsed_ms": 3.526
     },
     {
       "name": "unrelated URL 5",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.809
+      "elapsed_ms": 3.414
     },
     {
       "name": "unrelated URL 6",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.167
+      "elapsed_ms": 3.415
     },
     {
       "name": "unrelated URL 7",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.832
+      "elapsed_ms": 5.74
     },
     {
       "name": "unrelated URL 8",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.702
+      "elapsed_ms": 4.033
     },
     {
       "name": "unrelated URL 9",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.818
+      "elapsed_ms": 3.446
     },
     {
       "name": "hypothetical 1",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 4.53
+      "elapsed_ms": 3.995
     },
     {
       "name": "hypothetical 2",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 4.722
+      "elapsed_ms": 3.582
     },
     {
       "name": "hypothetical 3",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 3.045
+      "elapsed_ms": 3.676
     },
     {
       "name": "hypothetical 4",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 3.072
+      "elapsed_ms": 3.528
     },
     {
       "name": "hypothetical 5",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 3.25
+      "elapsed_ms": 3.521
     },
     {
       "name": "hypothetical 6",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 4.057
+      "elapsed_ms": 4.132
     },
     {
       "name": "hypothetical 7",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 3.57
+      "elapsed_ms": 3.896
     },
     {
       "name": "hypothetical 8",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 2.925
+      "elapsed_ms": 4.502
     },
     {
       "name": "hypothetical 9",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 2.972
+      "elapsed_ms": 5.03
     },
     {
       "name": "hypothetical 10",
       "expected": "scenario_premise",
       "actual": "scenario_premise",
       "passed": true,
-      "elapsed_ms": 4.438
+      "elapsed_ms": 3.991
     },
     {
       "name": "unverified forecast 0",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.143
+      "elapsed_ms": 4.186
     },
     {
       "name": "unverified forecast 1",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 3.117
+      "elapsed_ms": 3.706
     },
     {
       "name": "unverified forecast 2",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.629
+      "elapsed_ms": 4.179
     },
     {
       "name": "unverified forecast 3",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.69
+      "elapsed_ms": 4.351
     },
     {
       "name": "unverified forecast 4",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.888
+      "elapsed_ms": 3.473
     },
     {
       "name": "unverified forecast 5",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.826
+      "elapsed_ms": 3.567
     },
     {
       "name": "unverified forecast 6",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.688
+      "elapsed_ms": 3.738
     },
     {
       "name": "unverified forecast 7",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.623
+      "elapsed_ms": 3.766
     },
     {
       "name": "unverified forecast 8",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.707
+      "elapsed_ms": 3.61
     },
     {
       "name": "unverified forecast 9",
       "expected": "unverified",
       "actual": "unverified",
       "passed": true,
-      "elapsed_ms": 2.625
+      "elapsed_ms": 3.776
     }
   ],
   "passed": 62,
   "total": 62,
-  "recorded_at": "2026-12-09T16:14:44.224620+00:00",
-  "median_ms": 2.76,
-  "p95_ms": 4.057
+  "recorded_at": "2026-12-09T16:40:19.384742+00:00",
+  "median_ms": 3.5605,
+  "p95_ms": 4.351
 }

@@ -8,7 +8,7 @@ from sources import provider
 class ProviderTests(unittest.TestCase):
     def test_live_pdf_requires_full_independently_retrieved_passage(self):
         source = {"text": "An attributed official announcement.", "id": "bulletin"}
-        page = {"excerpt": source["text"], "truncated": False}
+        page = {"excerpt": source["text"], "truncated": False, "visual_agreement": "matched"}
         with patch.object(provider, "collect_detailed", return_value=([source], [])) as collect:
             self.assertEqual(provider.verify_pdf_pages([dict(page, truncated=True)], [], "live"), [])
             collect.assert_not_called()
@@ -32,7 +32,7 @@ class ProviderTests(unittest.TestCase):
     def test_declared_currency_basis_and_period(self):
         fact = {"val": 1000, "accn":"0001067491-25-000001", "start":"2024-04-01", "end":"2025-03-31",
                 "filed":"2025-06-01", "form":"20-F"}
-        facts = {"taxonomy":"ifrs-full", "cik":1067491, "tag":"Revenue", "units":{"USD":[fact]}}
+        facts = {"taxonomy":"ifrs-full", "cik":1067491, "tag":provider.REVENUE_TAG, "units":{"USD":[fact]}}
         with patch.object(provider, "_read", return_value=json.dumps(facts).encode()):
             item, = provider._filings()
         self.assertEqual(item["source_excerpt"], json.dumps(fact, sort_keys=True, separators=(",", ":")))
@@ -52,6 +52,29 @@ class ProviderTests(unittest.TestCase):
         with patch.object(provider.socket, "getaddrinfo", return_value=[(0,0,0,"",("127.0.0.1",443))]):
             with self.assertRaises(provider.SourceUnavailable):
                 provider._read(provider.SEC)
+
+    def test_reviewed_archive_rows_and_outage_fallback(self):
+        row = dict(adsh="0001193125-26-270520", cik="1067491", ticker="INFY", form="20-F",
+                   taxonomy="ifrs", tag=provider.REVENUE_TAG, fiscal_year="2026", fiscal_period="FY",
+                   duration_quarters=4, uom="USD", value=200)
+        rows = [dict(row_idx=provider.ARCHIVE_OFFSET + n, truncated_cells=[],
+                     row=dict(row, period_end=f"{year}-03-31", value=100 + n * 6))
+                for n, year in enumerate((2025, 2026))]
+        def read(url):
+            if url == provider.ARCHIVE_URL:
+                return json.dumps({"rows":rows}).encode()
+            raise OSError("upstream unavailable")
+        with patch.object(provider, "_read", side_effect=read):
+            admitted, issues = provider.collect_detailed("live")
+            self.assertEqual(len(admitted), 2)
+            self.assertEqual([r["value"] for r in admitted], ["100", "106"])
+            self.assertTrue(all(r["url"] == provider.ANNUAL_REPORT and r["fixture"] is False for r in admitted))
+            self.assertEqual(len({r["id"] for r in admitted}), 2)
+            self.assertIn("separately retrieved", issues[0])
+            for field, wrong in (("cik", "1"), ("form", "6-K"), ("uom", "INR"), ("duration_quarters", 1),
+                                 ("period_end", "2025-09-30"), ("value", "NaN")):
+                with self.subTest(field=field), patch.dict(rows[0]["row"], {field:wrong}):
+                    self.assertEqual(provider.collect_detailed("live")[0], [])
 
     def test_publication_preserves_visible_provider_passage(self):
         path = "/government/news/example"

@@ -1,4 +1,4 @@
-"""Exercise the served desk in Chromium and optionally record the fixture demonstration."""
+"""Exercise the served desk in Chromium and optionally capture the demonstrated runs."""
 import argparse
 import base64
 import json
@@ -108,14 +108,13 @@ class Recorder:
         self.temp.cleanup()
 
 
-def verify(browser, url, media, live=False):
+def verify(browser, url, media, live=False, pdf_review=None):
     browser.call("/url", {"url": url})
     browser.wait("document.querySelector('.evidence') && document.querySelector('.prob')?.textContent.includes('%')")
     baseline = browser.script('return sessionStorage.getItem("pramaan.run")')
     recorder = None
     if media:
         media.mkdir(parents=True, exist_ok=True)
-        recorder = Recorder(browser, media / "fixture-demo.mp4")
 
     def caption(text):
         if recorder:
@@ -136,7 +135,49 @@ def verify(browser, url, media, live=False):
         browser.script("document.querySelector(arguments[0]).scrollIntoView({behavior:'smooth',block:'start'})", selector)
         time.sleep(.6)
 
+    def select_baseline():
+        click('nav [href="#research"]')
+        browser.script("const s=document.querySelector('.actions select'); s.value=arguments[0]; s.dispatchEvent(new Event('change'))", baseline)
+        browser.wait("document.querySelector('.meta .tag')?.textContent === 'fixture' && !document.querySelector('.actions button').disabled")
+        browser.script("scrollTo({top:0,behavior:'instant'})")
+
     try:
+        if live:
+            click(".actions button.primary")
+            browser.wait("document.querySelector('.meta .tag')?.textContent === 'live' && !document.querySelector('.actions button').disabled", timeout=200)
+            run = browser.script("return state.run")
+            phases = [c["stage"] for c in run["result"]["model_calls"] if c["status"] == "validated"]
+            filings = [i for i in run["items"] if i["kind"] == "filing" and not i["fixture"]]
+            if len(set(phases)) != 7 or not filings or not run["result"]["model_status"].startswith("gemini"):
+                raise AssertionError(f"Live capture incomplete: filings={len(filings)}, stages={len(set(phases))}, "
+                                     f"model={run['result']['model_status']}, issues={run.get('source_issues', [])}, "
+                                     f"limitations={run['result'].get('limitations', [])}")
+            if run["result"]["forecast"]["status"] != "withheld":
+                raise AssertionError("Review the live demonstration script for the changed forecast coverage")
+            print("Live capture:", run["id"], run["created_at"], run["result"]["model_status"],
+                  "validated stages:",len(set(phases)), "filing accession:", filings[0]["accession"], flush=True)
+            if media:
+                recorder = Recorder(browser, media / "desk-demo.mp4")
+            caption("Live Infosys research uses reported annual financials and a real Gemini debate. Missing prices withhold the forecast.")
+            screenshot("live-research")
+            hold(5)
+            filing = max(filings,key=lambda r:r["period_end"])
+            browser.script("showEvidence(arguments[0])", filing["id"])
+            browser.wait("document.querySelector('.evidence[open] blockquote')")
+            caption("Open the filing. The citation identifies the financial statement, period, publication time and original document.")
+            screenshot("live-filing")
+            hold(5)
+            browser.script("const a=Array.from(document.querySelectorAll('details.audit')).find(n=>n.querySelector('summary').textContent==='Published claims');a.open=true;const c=Array.from(a.querySelectorAll('details')).find(d=>d.querySelector('summary')?.textContent==='Reproduce calculation');if(!c) throw Error('Missing revenue calculation');c.open=true;c.scrollIntoView({block:'center'})")
+            caption("The desk calculates year-on-year revenue growth from two cited amounts and shows the formula and units.")
+            screenshot("live-calculation")
+            hold(5)
+            browser.script("const h=Array.from(document.querySelectorAll('h2')).find(e=>e.textContent==='Analyst perspectives');h.scrollIntoView({block:'start'})")
+            caption("Three analysts select sourced arguments. A separate judge weighs their competing views.")
+            screenshot("live-analysts")
+            hold(5)
+            select_baseline()
+        elif media:
+            recorder = Recorder(browser, media / "fixture-demo.mp4")
         print("Fixture dossier and numeric forecast visible", flush=True)
         caption("The synthetic Infosys dossier records a judgmental probability and the strongest objection.")
         screenshot("fixture-research")
@@ -155,6 +196,11 @@ def verify(browser, url, media, live=False):
         screenshot("fixture-portfolio")
         print("Isolated fixture account rendered", flush=True)
         hold(3)
+        browser.script("const h=Array.from(document.querySelectorAll('h2')).find(e=>e.textContent==='Paper fills');h.scrollIntoView({block:'start'})")
+        browser.wait("document.body.innerText.includes('cash change') && document.body.innerText.includes('fee')")
+        caption("The ledger records the fill price, whole shares, transaction fee, observation time and cash change.")
+        screenshot("fixture-fill")
+        hold(4)
         click('nav [href="#challenge"]')
         caption("Compare a hypothetical five-percentage-point drop against the frozen research snapshot.")
         browser.wait("document.querySelector('form select')")
@@ -183,9 +229,7 @@ def verify(browser, url, media, live=False):
         hold(3)
         print("Unfamiliar text remains unverified", flush=True)
         caption("Return to the saved fixture and compare an amended quarterly filing.")
-        click('nav [href="#research"]')
-        browser.script("const s=document.querySelector('.actions select'); s.value=arguments[0]; s.dispatchEvent(new Event('change'))", baseline)
-        browser.wait("document.querySelector('.meta .tag')?.textContent === 'fixture' && !document.querySelector('.actions button').disabled")
+        select_baseline()
         click('nav [href="#challenge"]')
         filing = "The amended synthetic filing reports consolidated quarterly revenue of INR 950 crore for the period ended 2026-09-30."
         browser.script("const t=document.querySelector('textarea'); t.value=arguments[0]; t.dispatchEvent(new Event('input'))", filing)
@@ -197,6 +241,37 @@ def verify(browser, url, media, live=False):
         screenshot("fixture-amendment")
         hold(4)
         print("Corroborated filing amendment reached change report", flush=True)
+        select_baseline()
+        click('nav [href="#challenge"]')
+        browser.script("const s=document.querySelector('form select');s.value='url';s.dispatchEvent(new Event('change'))")
+        browser.script("const i=document.querySelector('input[type=url]');i.value='https://issuer.example/infosys/withdrawal-1';i.dispatchEvent(new Event('input'))")
+        caption("A second, separate fixture comparison checks an issuer withdrawal against the original filing.")
+        hold(3)
+        click('button[type="submit"]')
+        browser.wait("document.querySelector('#screen')?.innerText.includes('issuer retraction') && !document.querySelector('button[type=submit]').disabled")
+        scroll("#screen .section-title")
+        caption("The withdrawal removes the revenue observation and its derived claim. The retained parent remains available.")
+        screenshot("fixture-withdrawal")
+        hold(5)
+        print("Issuer withdrawal reached change report", flush=True)
+        if pdf_review:
+            select_baseline()
+            click('nav [href="#challenge"]')
+            browser.script("const s=document.querySelector('form select');s.value='pdf';s.dispatchEvent(new Event('change'))")
+            element = browser.script("return document.querySelector('input[type=file]')")
+            element_id = element["element-6066-11e4-a52e-4f735466cecf"]
+            browser.call("/element/"+element_id+"/value", {"text":str(pdf_review.resolve())})
+            caption("A test PDF has a line clipped by its narrow page. The desk compares visible text with the extracted layer.")
+            hold(3)
+            click('button[type="submit"]')
+            browser.wait("state.run?.challenge?.kind === 'pdf' && !state.busy && state.run.reused_decision === true")
+            if not browser.script("return state.run.challenge.passages.some(p=>p.visual_agreement==='text differs from rendering')"):
+                raise AssertionError("PDF visual disagreement was not observed")
+            scroll("#screen .section-title")
+            caption("The PDF remains unverified. Its uncorroborated text changes neither the saved decision nor the paper account.")
+            screenshot("fixture-pdf")
+            hold(4)
+            print("Clipped PDF reviewed without changing the saved decision", flush=True)
         if recorder:
             recorder.close()
             recorder = None
@@ -206,15 +281,6 @@ def verify(browser, url, media, live=False):
         click('nav [href="#research"]')
         browser.wait("document.querySelector('h1')?.textContent === 'Infosys' && document.documentElement.scrollWidth <= window.innerWidth")
         print("Research and challenge layouts fit a 390px viewport", flush=True)
-        if live:
-            browser.call("/goog/cdp/execute", {"cmd":"Emulation.clearDeviceMetricsOverride","params":{}})
-            click(".actions button.primary")
-            browser.wait("document.querySelector('.meta .tag')?.textContent === 'live' && !document.querySelector('.actions button').disabled", timeout=200)
-            report = browser.script("return document.querySelector('#screen').innerText")
-            if "Source coverage" not in report and "Evidence notebook" not in report:
-                raise AssertionError("Live run lacks source status")
-            screenshot("live-research")
-            print("Live research refresh rendered; evidence and limitations remain visible", flush=True)
     finally:
         if recorder:
             recorder.close()
@@ -226,9 +292,10 @@ if __name__ == "__main__":
     parser.add_argument("--url", default="http://127.0.0.1:8787")
     parser.add_argument("--media", type=Path)
     parser.add_argument("--live", action="store_true", help="Exercise a real source/model run with configured credentials.")
+    parser.add_argument("--pdf-review", type=Path, help="Exercise the clipped-page fixture with rendered OCR installed.")
     args = parser.parse_args()
     chrome = Browser(args.driver)
     try:
-        verify(chrome, args.url, args.media, args.live)
+        verify(chrome, args.url, args.media, args.live, args.pdf_review)
     finally:
         chrome.close()

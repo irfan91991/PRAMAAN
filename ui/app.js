@@ -117,6 +117,7 @@ async function loadRun(run) {
   state.run = run;
   state.parent = null;
   state.portfolio = null;
+  state.forecasts = await request("/api/forecasts?event=" + encodeURIComponent(run.result?.forecast?.event_id || ""));
   sessionStorage.setItem("pramaan.run", run.id);
   state.runs = [run, ...state.runs.filter((x) => x.id !== run.id)].slice(0, 25);
   if (run.parent_id)
@@ -219,22 +220,21 @@ function evidenceItem(item) {
     item.attribution
       ? small((item.publisher ? item.publisher + " · " : "") + item.attribution)
       : null,
-    item.attribution
-      ? link(
-          "Open Government Licence v3.0 ↗",
-          "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
-        )
-      : null,
+    item.coverage ? small(item.coverage) : null,
+    item.distribution_locator ? small(item.distribution_locator) : null,
   );
-  try {
-    const url = new URL(item.url);
-    if (["https:", "http:"].includes(url.protocol)) {
-      const a = link("Open source ↗", url.href);
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      detail.append(a);
-    }
-  } catch {}
+  for (const [title, href] of [["Open source ↗", item.url], ["Retrieved data ↗", item.distribution_url],
+                               ["Source licence ↗", item.licence_url]]) {
+    try {
+      const url = new URL(href);
+      if (["https:", "http:"].includes(url.protocol)) {
+        const a = link(title, url.href);
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        detail.append(a);
+      }
+    } catch {}
+  }
   node.append(el("summary", "", item.title || "Evidence record"), detail);
   return node;
 }
@@ -355,7 +355,8 @@ function research() {
   const findRecent = (kind) =>
     arr(r.items)
       .filter((i) => i.kind === kind)
-      .sort((a, b) => b.observed_at.localeCompare(a.observed_at))[0];
+      .sort((a, b) => b.observed_at.localeCompare(a.observed_at) ||
+        (b.period_end || "").localeCompare(a.period_end || ""))[0];
   const keyClaims = [
     supported.find((c) => c.calculation),
     ...["filing", "price"].map((kind) =>
@@ -492,8 +493,9 @@ function research() {
     ),
     audit("Forecast assumptions and contract", valueNode(f)),
     res.scoreboard
-      ? audit("Forecast scoreboard", valueNode(res.scoreboard))
+      ? audit("Forecast eligibility in this run", valueNode(res.scoreboard))
       : null,
+    state.forecasts ? audit("Workspace forward results", valueNode(state.forecasts)) : null,
     audit(
       "Run details and limitations",
       valueNode({
@@ -503,7 +505,8 @@ function research() {
         created_at: r.created_at,
         model_status: res.model_status,
         knowledge_cutoff: r.knowledge_cutoff,
-        events: r.events,
+        stages: r.stages,
+        model_calls: r.reused_decision ? "Decision reused from saved run" : res.model_calls,
         error: r.error,
         limitations: res.limitations,
       }),
@@ -589,6 +592,11 @@ function portfolio() {
       ),
       panel(over("Recorded orders"), el("div", "prob", String(orders.length))),
     ),
+    a.nav_inr != null ? panel(
+      over("Account risk"),
+      p("Portfolio value " + inr(a.nav_inr) + " · Peak " + inr(a.peak_inr) + " · Drawdown " + pct(a.drawdown)),
+      small(a.halt_reason || a.status),
+    ) : null,
     section("Holdings"),
     ledgerTable(
       ["Instrument", "Shares", "Marked price", "Market value"],
@@ -612,8 +620,10 @@ function portfolio() {
       "No paper orders recorded.",
     ),
     orders.map((order) =>
-      audit("Order checks · " + order.id, valueNode(order.checks)),
+      audit("Order checks · " + order.id, valueNode({checks: order.checks,
+        approval_policy: order.approval_policy, execution_policy: order.execution_policy})),
     ),
+    arr(a.events).length ? audit("Account events", valueNode(a.events)) : null,
     a.ledger
       ? [
           section("Paper fills"),
@@ -696,6 +706,10 @@ function changeView() {
           p(r.challenge.text),
           small("Submission channel · " + label(r.challenge.kind)),
           r.challenge.kind === "pdf" ? small(r.challenge.completeness) : null,
+          r.challenge.delta_timing ? small("Evidence availability · " + label(r.challenge.delta_timing)) : null,
+          arr(r.source_notices).length ? audit("Issuer notices", r.source_notices.map(evidenceItem)) : null,
+          arr(r.challenge.excluded).length ? audit("Excluded evidence", valueNode(r.challenge.excluded)) : null,
+          arr(r.challenge.superseded).length ? audit("Retired evidence IDs", valueNode(r.challenge.superseded)) : null,
         )
       : null,
     r.reused_decision

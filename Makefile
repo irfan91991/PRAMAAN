@@ -3,7 +3,8 @@ PYTHON ?= python3
 bootstrap:
 	$(PYTHON) -c 'import sqlite3,sys; assert sys.version_info >= (3,11); print(sys.version.split()[0], sqlite3.sqlite_version)'
 pdf-reader:
-	$(PYTHON) -m pip install --target .state/pdf-deps -r requirements-pdf.txt
+	$(PYTHON) -m pip install --upgrade --only-binary=:all: --target .state/pdf-deps -r requirements-pdf.txt
+	$(PYTHON) -m scripts.install_ocr_data
 migrate:
 	$(PYTHON) -m desk migrate
 dev start:
@@ -19,4 +20,4 @@ evaluate:
 	$(PYTHON) -m scripts.evaluate
 build:
 	mkdir -p dist
-	tar --exclude=__pycache__ --exclude='*.pyc' -czf dist/pramaan.tar.gz desk research sources fixtures migrations ui scripts tests docs Makefile README.md PROJECT_MASTER.md .gitignore .env.example requirements-pdf.txt
+	tar --exclude=__pycache__ --exclude='*.pyc' -czf dist/pramaan.tar.gz desk research sources fixtures migrations ui scripts tests docs Makefile README.md PROJECT_MASTER.md .gitignore .env.example requirements-pdf.txt requirements-postgres.txt Dockerfile .dockerignore render.yaml

@@ -2,12 +2,19 @@
 import base64
 import hashlib
 import ipaddress
+import os
 import subprocess
 import sys
 import json
+import threading
+from datetime import datetime, time, timedelta, timezone
+from http.client import HTTPException
 from urllib.parse import urlsplit
 
 from . import storage
+
+pdf_readers = threading.BoundedSemaphore(max(1, min(2, int(os.getenv("DESK_PDF_WORKERS", "2")))))
+pdf_wall_seconds = max(1, min(40, int(os.getenv("DESK_PDF_TIMEOUT", "5"))))
 
 
 def validate(kind, text):
@@ -34,13 +41,20 @@ def validate(kind, text):
         if len(raw) > 1_048_576 or not raw.startswith(b"%PDF-"):
             raise ValueError("invalid_pdf")
         info = {"completeness":"unparsed; reader unavailable or document unsupported"}
+        if not pdf_readers.acquire(blocking=False):
+            raise ValueError("capacity_reached")
         try:
             proc = subprocess.run([sys.executable,"-I",str(storage.ROOT / "desk/pdf_reader.py")],
-                                  input=raw, capture_output=True, env={}, cwd="/",timeout=5)
+                                  input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  env={"OMP_THREAD_LIMIT":"1"}, cwd="/",timeout=pdf_wall_seconds)
             if proc.returncode == 0:
                 info = json.loads(proc.stdout)
-        except (OSError, ValueError, subprocess.TimeoutExpired):
+        except subprocess.TimeoutExpired:
+            info["completeness"] = "unparsed; PDF reader deadline exceeded"
+        except (OSError, ValueError):
             pass
+        finally:
+            pdf_readers.release()
         return dict(kind=kind,text="Submitted PDF",byte_count=len(raw),
                     sha256=hashlib.sha256(raw).hexdigest(),**info)
     return dict(kind=kind, text=text.strip())
@@ -49,6 +63,98 @@ def validate(kind, text):
 def fingerprint(items):
     payload = json.dumps(items, sort_keys=True, allow_nan=False).encode()
     return hashlib.sha256(payload).hexdigest()
+
+
+def source_time(value):
+    stamp = datetime.fromisoformat(value)
+    if stamp.utcoffset() is None:
+        raise ValueError("source_time_without_offset")
+    return stamp
+
+
+def comparison_clock(run):
+    if run["origin_mode"] != "fixture":
+        return source_time(storage.now())
+    # Synthetic release schedule for this fixture ends on its reference market date.
+    ist = timezone(timedelta(hours=5, minutes=30))
+    day = source_time(run["knowledge_cutoff"]).astimezone(ist).date()
+    return datetime.combine(day, time.max, ist)
+
+
+def availability_issue(row, cutoff):
+    try:
+        available = source_time(row["observed_at"])
+        published = source_time(row.get("published_at", row["observed_at"]))
+        if published > available or available > cutoff:
+            return "outside_availability_window"
+        if row["kind"] == "news" and cutoff - published > timedelta(days=30):
+            return "outside_news_lookback"
+    except (KeyError, TypeError, ValueError):
+        return "invalid_source_time_or_fields"
+    return None
+
+
+def eligible_delta(row, snapshot, inactive, origin, cutoff):
+    if row.get("fixture") is not (origin == "fixture"):
+        return "different_data_origin"
+    if row["id"] in inactive:
+        return "previously_removed_or_superseded"
+    issue = availability_issue(row, cutoff)
+    if issue:
+        return issue
+    try:
+        if row.get("supersedes") or row.get("version") in {"amended", "retracted"}:
+            prior = snapshot.get(row.get("supersedes"))
+            if not prior or row["kind"] != "filing" or prior["kind"] != "filing":
+                return "unknown_revision_target"
+            fields = ("metric","currency","unit","basis","period_start","period_end")
+            if (row.get("version") not in {"amended", "retracted"} or
+                any(not row.get(key) or row[key] != prior.get(key) for key in fields) or
+                any(row.get(key) != prior.get(key) for key in ("symbol","entity_id","cik")) or
+                source_time(row["observed_at"]) <= source_time(prior["observed_at"])):
+                return "incompatible_revision"
+    except (KeyError, TypeError, ValueError):
+        return "invalid_source_time_or_fields"
+    return None
+
+
+def update_sentiment(items, origin):
+    """Rebuild the retained news corpus's derivative after a material change."""
+    from sources.provider import _tone
+    news = [i for i in items if i["kind"] == "news"]
+    retained = [i for i in items if i["kind"] != "sentiment"]
+    # The fixture text is a frozen one-bulletin calculation. Without that bulletin it expires.
+    if origin == "live" and news:
+        retained.append(_tone(news))
+    return retained
+
+
+def recheck_bulletin(challenge, rows, snapshot, cutoff):
+    """A complete, newer extraction is required to replace a previously retained page."""
+    from sources.provider import refresh_news_url
+    refreshed = refresh_news_url(challenge["text"])
+    if not refreshed:
+        challenge["decision"] = "verification_unavailable"
+        return [], set(), {}
+    for row in refreshed:
+        issue = eligible_delta(row, snapshot, set(), "live", cutoff)
+        if issue:
+            challenge.update(decision=issue)
+            return [], set(), {}
+    oldest_new = min(source_time(row["observed_at"]) for row in refreshed)
+    latest_old = max(source_time(row["observed_at"]) for row in rows)
+    if oldest_new <= latest_old:
+        return [], set(), {}
+    if not all(row.get("eligible_passages_complete") for row in refreshed):
+        challenge["decision"] = "incomplete_verification"
+        return [], set(), {}
+    current = {row["id"]: row for row in refreshed}
+    obsolete = {row["id"] for row in rows} - current.keys()
+    added = [row for row in refreshed if row["id"] not in snapshot]
+    if added or obsolete:
+        challenge["refreshed_document"] = {"url":challenge["text"],"source_sha256":refreshed[0]["source_sha256"],
+                                           "observed_at":refreshed[0]["observed_at"]}
+    return added, obsolete, current
 
 
 def execute(workspace, run):
@@ -66,10 +172,20 @@ def execute(workspace, run):
         run["origin_mode"] = parent.get("origin_mode", parent["mode"])
         run["knowledge_cutoff"] = parent["knowledge_cutoff"]
         run["scenario"] = parent.get("scenario")
+        run["source_notices"] = list(parent.get("source_notices", []))
+        inactive = set(parent.get("inactive_evidence_ids", []))
+        prior_challenge = parent.get("challenge") or {}
+        inactive.update(prior_challenge.get("superseded", []))
+        if prior_challenge.get("decision") == "removed_from_comparison":
+            inactive.add(prior_challenge["evidence_id"])
+        if parent.get("delta_cutoff"):
+            run["delta_cutoff"] = parent["delta_cutoff"]
         scenario = run["scenario"]
         kind, value = challenge["kind"], challenge["text"]
+        prior_news_ids = {i["id"] for i in items if i["kind"] == "news"}
         if kind == "remove":
             items = [i for i in items if i["id"] != value]
+            inactive.add(value)
             challenge.update(decision="removed_from_comparison", evidence_id=value)
         elif kind == "hypothetical":
             run["scenario"] = scenario = value
@@ -81,19 +197,69 @@ def execute(workspace, run):
                           (kind == "pdf" and challenge["sha256"] == i.get("document_sha256"))), None)
             challenge.update(decision="already_in_snapshot" if match else "unverified",
                              evidence_id=match["id"] if match else None)
-            delta = [] if match or kind not in {"url","evidence"} else verify_delta(kind,value,items,run["origin_mode"])
+            cutoff = comparison_clock(run)
+            snapshot = {i["id"]: i for i in items}
+            existing_news = [i for i in items if i["kind"] == "news" and i["url"] == value]
+            delta = []
+            current_passages = {}
+            obsolete = set()
+            if kind == "url" and run["origin_mode"] == "live" and existing_news:
+                delta, obsolete, current_passages = recheck_bulletin(challenge, existing_news, snapshot, cutoff)
+            elif kind in {"url","evidence"} and (kind == "url" or not match):
+                try:
+                    delta = verify_delta(kind,value,items,run["origin_mode"])
+                except (OSError, ValueError, HTTPException, subprocess.SubprocessError):
+                    challenge["decision"] = "verification_unavailable"
             if kind == "pdf" and not match:
-                delta = verify_pdf_pages(challenge.get("passages", []), items, run["origin_mode"])
-            if delta:
-                superseded = {i["supersedes"] for i in delta if i.get("supersedes")}
-                items = [i for i in items if i["id"] not in superseded] + delta
-                challenge.update(decision="corroborated", evidence_ids=[i["id"] for i in delta], superseded=sorted(superseded))
-                run["delta_cutoff"] = max(i["observed_at"] for i in delta)
-            reuse = not delta
+                matched_pages = [p for p in challenge.get("passages", []) if p.get("visual_agreement") == "matched"]
+                delta = verify_pdf_pages(matched_pages, items, run["origin_mode"])
+            reviewed = []
+            notice_ids = {r["id"] for r in run["source_notices"]}
+            for row in delta:
+                if row["id"] in notice_ids:
+                    challenge.update(decision="already_in_snapshot", evidence_id=row["id"])
+                    continue
+                reason = eligible_delta(row, snapshot, inactive, run["origin_mode"], cutoff)
+                if reason:
+                    challenge.setdefault("excluded", []).append({"id":row["id"],"reason":reason})
+                else:
+                    reviewed.append(row)
+            if reviewed or obsolete:
+                retired = {i["supersedes"] for i in reviewed if i.get("supersedes")} | obsolete
+                inactive.update(retired)
+                notices = [i for i in reviewed if i.get("version") == "retracted"]
+                run["source_notices"].extend(notices)
+                items = [current_passages.get(i["id"], i) for i in items if i["id"] not in retired]
+                items.extend(i for i in reviewed if i not in notices)
+                change_time = [i["observed_at"] for i in reviewed]
+                if challenge.get("refreshed_document"):
+                    change_time.append(challenge["refreshed_document"]["observed_at"])
+                newest = max(change_time, key=source_time)
+                run["delta_cutoff"] = max((run.get("delta_cutoff", newest), newest), key=source_time)
+                challenge.update(decision="issuer_retraction" if notices else "corroborated",
+                                 evidence_ids=[i["id"] for i in reviewed], superseded=sorted(retired),
+                                 delta_timing="after_baseline" if source_time(newest)>source_time(run["knowledge_cutoff"])
+                                 else "available_by_baseline")
+            reuse = not reviewed and not obsolete
+        run["inactive_evidence_ids"] = sorted(inactive)
+        if {i["id"] for i in items if i["kind"] == "news"} != prior_news_ids:
+            items = update_sentiment(items, run["origin_mode"])
     else:
         items, run["source_issues"] = collect_detailed(run["mode"])
         run["origin_mode"] = run["mode"]
         run["knowledge_cutoff"] = max((i["observed_at"] for i in items), default=None) if run["mode"] == "fixture" else storage.now()
+        if run["mode"] == "live":
+            cutoff = source_time(run["knowledge_cutoff"])
+            retained = []
+            for row in items:
+                issue = availability_issue(row, cutoff)
+                if issue or row.get("fixture") is not False:
+                    run["source_issues"].append(f"Excluded {row['id']}: {issue or 'different_data_origin'}")
+                else:
+                    retained.append(row)
+            if any(row["kind"] == "news" and row not in retained for row in items):
+                retained = update_sentiment(retained,"live")
+            items = retained
     run["items"] = items
     run["snapshot_hash"] = fingerprint(items)
     if not storage.save(run, "running", "snapshot_frozen", {"items": len(items), "hash": run["snapshot_hash"]}):

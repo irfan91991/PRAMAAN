@@ -5,6 +5,7 @@ import os
 import re
 from urllib.parse import parse_qs
 import threading
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,7 +13,7 @@ from urllib.parse import urlsplit
 
 from . import storage, workflow, paper
 
-slots = threading.BoundedSemaphore(4)
+slots = threading.BoundedSemaphore(int(os.getenv("DESK_WORKERS", "4")))
 lock = threading.Lock()
 workers = {}
 
@@ -87,6 +88,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, (storage.ROOT / "ui" / filename).read_bytes(), mime)
         if not post and path == "/health":
             return self.respond(200, {"process":"up"})
+        if not post and path == "/ready":
+            try:
+                with storage.database() as db:
+                    db.execute("SELECT 1 FROM forecast_revisions LIMIT 1").fetchone()
+            except Exception:
+                return self.respond(503, {"database":"unavailable"})
+            return self.respond(200, {"database":"ready"})
         jar = SimpleCookie()
         jar.load(self.headers.get("Cookie", ""))
         cookie = jar["desk"].value if "desk" in jar else None
@@ -110,6 +118,10 @@ class Handler(BaseHTTPRequestHandler):
         if not post and path == "/api/portfolio":
             run_id = parse_qs(urlsplit(self.path).query).get("run_id", [None])[0]
             return self.respond(200, paper.snapshot(self.workspace, run_id) if run_id else storage.portfolio(self.workspace))
+        if not post and path == "/api/forecasts":
+            from .outcomes import review
+            event_id = parse_qs(urlsplit(self.path).query).get("event", [None])[0]
+            return self.respond(200, review(self.workspace, event_id))
         match = re.fullmatch(r"/api/runs/([0-9a-f]{32})(?:/(challenge|cancel))?", path)
         if not post and match and not match[2]:
             return self.respond(200, storage.get(self.workspace, match[1]))
@@ -162,13 +174,38 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_method(True)
 
 
+def recover_interrupted_runs(shared_database=False):
+    with storage.database() as db:
+        query = "UPDATE runs SET status='failed',updated_at=? WHERE status IN ('queued','running')"
+        parameters = [storage.now()]
+        if shared_database:
+            # Render can overlap an old and new instance during rollout.
+            # An in-flight worker has at most 180 seconds before hard termination.
+            query += " AND created_at<?"
+            parameters.append((datetime.now(timezone.utc) - timedelta(seconds=210)).isoformat())
+        db.execute(query, parameters)
+
+
 def serve():
     storage.migrate()
-    with storage.database() as db:
-        db.execute("UPDATE runs SET status='failed',updated_at=? WHERE status IN ('queued','running')", (storage.now(),))
+    shared = bool(os.getenv("DESK_DATABASE_URL") and not os.getenv("DESK_DB"))
+    recover_interrupted_runs(shared)
     server = ThreadingHTTPServer((os.getenv("DESK_HOST","127.0.0.1"),int(os.getenv("PORT","8787"))), Handler)
+    stopped = threading.Event()
+    if shared:
+        def recover():
+            while not stopped.wait(30):
+                try:
+                    recover_interrupted_runs(True)
+                except Exception:
+                    print("Database recovery check unavailable", flush=True)
+        threading.Thread(target=recover, daemon=True).start()
     print(f"PRAMAAN listening on http://{server.server_address[0]}:{server.server_port}", flush=True)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        stopped.set()
+        server.server_close()
 
 
 if __name__ == "__main__":

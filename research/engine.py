@@ -7,8 +7,9 @@ from .debate import debate
 from .evaluation import scoreboard
 from .forecast import event, identifier, withheld
 from .model import Model, ModelUnavailable
+from sources.market import may_send_to_model
 
-PROMPT_VERSION = "constrained-debate-v1"
+PROMPT_VERSION = "constrained-debate-v2"
 KINDS = {"filing", "price", "benchmark", "calendar", "news", "sentiment", "valuation", "cashflow"}
 TOPICS = (
     ("Business and revenue drivers", {"business"}),
@@ -70,7 +71,8 @@ def reference(items, fixture):
         date.fromisoformat(day)
     if session not in sessions:
         raise ValueError("The reference date is absent from the calendar.")
-    return {"company": "INFY", "benchmark": "NIFTY 50", "session": session,
+    return {**({"maturity_close_at": calendar["maturity_close_at"]} if calendar.get("maturity_close_at") else {}),
+            "company": "INFY", "benchmark": "NIFTY 50", "session": session,
             "stock_close": float(stock["value"]), "benchmark_close": float(benchmark["value"]),
             "stock_source": stock["id"], "benchmark_source": benchmark["id"], "calendar_source": calendar["id"],
             "stock_price_basis": stock.get("convention"), "benchmark_price_basis": benchmark.get("convention"),
@@ -166,19 +168,25 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
     try:
         # A bulletin can support a coverage discussion while the filing is missing.
         # Keep news and tone out of prospective forecast premises.
-        filing_available = any(i["kind"] == "filing" for i in items)
+        financial_inputs = {i["kind"] for i in items}
+        forecast_inputs_available = {"filing", "price", "benchmark", "calendar"} <= financial_inputs
+        withheld_market_context = False
         debate_items = [i for i in items if i["kind"] != "calendar" and
-                        (fixture or not filing_available or i["kind"] not in {"news", "sentiment"})]
+                        (fixture or not forecast_inputs_available or i["kind"] not in {"news", "sentiment"})]
         if verify_fixture_model or (not fixture and mode != "fixture"):
             model = Model()
             # Require connector-specific permission for external model processing.
-            debate_items = [i for i in debate_items if i.get("shareable_with_model") is True]
+            debate_items = [i for i in debate_items if i.get("shareable_with_model") is True and may_send_to_model(i)]
+            withheld_market_context = forecast_inputs_available and not any(
+                i["kind"] in {"price", "benchmark"} for i in debate_items)
+            if withheld_market_context:
+                limitations.append("The server uses the market reference locally. The market analyst could not inspect the closes.")
         if not debate_items:
             raise ValueError("No admissible source passages are available to the research adapter.")
         context = [{k: i[k] for k in ("id", "kind", "text")} for i in debate_items]
-        analysts, cross, judge, outcomes = debate(context, scenario, model)
+        growth = next((c for c in claims if c.get("calculation")), None)
+        analysts, cross, judge, outcomes = debate(context, scenario, model, growth if model else None)
         if fixture and model is None:
-            growth = next((c for c in claims if c.get("calculation")), None)
             change = Decimal(growth["calculation"]["value"]) if growth else None
             weights = [.50, .15, .35]
             assumption = "No comparable revenue change establishes an edge in this fixture."
@@ -197,7 +205,8 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
                 outcome["evidence_ids"] = judge["evidence_ids"]
         result.update(analysts=analysts, cross_examination=cross, judge=judge,
                       model_status=model.name if model else "deterministic fixture adapter")
-        if any(not a["evidence_ids"] for a in analysts):
+        if any(not a["evidence_ids"] and not (a["role"] == "Market analyst" and withheld_market_context)
+               for a in analysts):
             raise ValueError("An analyst lacks admissible evidence for its lens.")
         if not any(i["kind"] == "filing" for i in debate_items):
             raise ValueError("A forecast needs a verified company filing.")

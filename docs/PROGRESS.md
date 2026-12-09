@@ -1,4 +1,8 @@
-# Session handoff — 9 December 2026, 21:46 IST
+# Current handoff
+
+**Start with [HANDOFF.md](HANDOFF.md), updated 9 December 2026 at 22:16 IST.** It supersedes the earlier checkpoint below, including its test counts, filing-access status, Git revision, deployment plan and next actions.
+
+## Historical checkpoint — 9 December 2026, 21:46 IST
 
 The Infosys desk now runs a real Gemini debate. V0 is blocked on live financial inputs. HEAD is still 966c25c on main and the work is local. The working tree includes the implementation and owner-supplied master. Preserve it when switching machines.
 

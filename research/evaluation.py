@@ -1,6 +1,7 @@
 """Prospective scorekeeping. The caller supplies first-issued revisions in issuance order."""
 from collections import defaultdict
-from datetime import date
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from math import log
 
 from .forecast import identifier, number
@@ -21,8 +22,11 @@ def resolve(forecast, stock, benchmark, previous=(), correction_reason=None):
             for record, symbol in ((stock, reference["company"]), (benchmark, reference["benchmark"])):
                 if record["session"] != target or record["symbol"] != symbol or record["fixture"] is not False:
                     raise ValueError("Resolution observations must match the exact session and instrument.")
-                if not record["id"] or date.fromisoformat(record["as_of"][:10]) < date.fromisoformat(target):
-                    raise ValueError("A resolution observation cannot precede maturity.")
+                available = datetime.fromisoformat(record["as_of"])
+                close = datetime.fromisoformat(reference.get("maturity_close_at", target + "T15:30:00+05:30"))
+                if (not record["id"] or available.tzinfo is None or close.tzinfo is None or
+                        close.astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat() != target or available < close):
+                    raise ValueError("A resolution requires an observation available after the maturity session's close.")
             factor = number(stock["split_bonus_price_factor"])
             stock_end, index_end = number(stock["close"]), number(benchmark["close"])
             if min(factor, stock_end, index_end) <= 0 or not stock["adjustment_source_id"]:

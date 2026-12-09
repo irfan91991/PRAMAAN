@@ -99,7 +99,7 @@ class ResearchTests(unittest.TestCase):
         original = analyze(inputs(), "fixture")["forecast"]
         live = dict(original, mode="live", performance_eligible=True)
         date = original["expected_maturity"]
-        a = {"close": 250, "session": date, "id": "a", "as_of": date, "fixture": False,
+        a = {"close": 250, "session": date, "id": "a", "as_of": date + "T16:00:00+05:30", "fixture": False,
              "symbol": "INFY", "split_bonus_price_factor": 2, "adjustment_source_id": "split"}
         b = dict(a, close=20000, symbol="NIFTY 50", id="b")
         missing = resolve(live, dict(a, session="2026-12-10"), b)

@@ -15,6 +15,11 @@ def now():
 
 @contextmanager
 def database():
+    if os.getenv("DESK_DATABASE_URL") and not os.getenv("DESK_DB"):
+        from .postgres import connect
+        with connect(os.environ["DESK_DATABASE_URL"]) as connection:
+            yield connection
+        return
     path = Path(os.environ.get("DESK_DB", ".state/desk.sqlite"))
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=5)
@@ -28,12 +33,24 @@ def database():
 
 
 def migrate():
+    if os.getenv("DESK_DATABASE_URL") and not os.getenv("DESK_DB"):
+        from .postgres import migrate as migrate_postgres
+        migrate_postgres(os.environ["DESK_DATABASE_URL"])
+        return
     with database() as db:
         db.execute("PRAGMA journal_mode=WAL")
+        db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
         for file in sorted((ROOT / "migrations").glob("*.sql")):
             if int(file.stem) > version:
-                db.executescript("BEGIN IMMEDIATE;\n" + file.read_text() + "\nCOMMIT;")
+                statement = ""
+                for line in file.read_text().splitlines(keepends=True):
+                    statement += line
+                    if sqlite3.complete_statement(statement):
+                        db.execute(statement)
+                        statement = ""
+                if statement.strip():
+                    raise ValueError(f"Incomplete migration {file.name}")
 
 
 def session(cookie, create_new=True):
@@ -70,6 +87,25 @@ def create(workspace, mode, parent_id=None, challenge=None):
 
 def save(run, status, stage, details=None):
     with database() as db:
+        forecast = run["result"].get("forecast", {})
+        if (status == "succeeded" and run["mode"] == "live" and not run.get("parent_id")
+                and forecast.get("performance_eligible") and forecast.get("expected_maturity")):
+            from zoneinfo import ZoneInfo
+            from research.evaluation import scoreboard
+            from research.forecast import withheld
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute("SELECT r.payload FROM forecast_revisions f JOIN runs r ON r.id=f.run_id "
+                                  "JOIN runs current_run ON current_run.workspace=f.workspace WHERE current_run.id=? "
+                                  "AND f.event_id=? ORDER BY f.seq DESC LIMIT 1",
+                                  (run["id"], forecast["event_id"])).fetchone()
+            prior = json.loads(previous[0])["result"]["forecast"] if previous else forecast
+            today = datetime.fromisoformat(now()).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
+            if today >= min(prior["expected_maturity"], forecast["expected_maturity"]):
+                reason = "The event has reached its maturity session. A fresh reference session is required."
+                run["result"].update(forecast=withheld(reason), scoreboard=scoreboard([]), status="degraded",
+                                     risk={"action":"NO_ACTION","reason":reason})
+                status = "degraded"
+                details = dict(details or {}, result_status=status)
         changed = db.execute("UPDATE runs SET payload=?,status=?,updated_at=? WHERE id=? AND status IN ('running','queued')",
                              (json.dumps(run, allow_nan=False), status, now(), run["id"])).rowcount
         if changed:

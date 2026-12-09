@@ -1,0 +1,21 @@
+[
+  {
+    "id": "fixture-infy-withdrawal-1",
+    "title": "Synthetic issuer withdrawal",
+    "text": "The issuer withdraws its previously reported synthetic quarterly revenue for the period ended 2026-09-30 pending completion of its review. It has not published a replacement amount.",
+    "kind": "filing",
+    "url": "https://issuer.example/infosys/withdrawal-1",
+    "locator": "/0",
+    "observed_at": "2026-12-09T10:30:00Z",
+    "fixture": true,
+    "shareable_with_model": true,
+    "metric": "revenue",
+    "unit": "INR crore",
+    "currency": "INR",
+    "basis": "consolidated",
+    "period_end": "2026-09-30",
+    "period_start": "2026-07-01",
+    "supersedes": "fixture-infy-revenue-2026-09-30",
+    "version": "retracted"
+  }
+]
