@@ -106,3 +106,78 @@ class ChallengeLineageTests(unittest.TestCase):
         self.assertEqual(base["items"], [])
         self.assertTrue(any("outside_news_lookback" in issue for issue in base["source_issues"]))
         self.assertTrue(any("outside_availability_window" in issue for issue in base["source_issues"]))
+
+    def test_live_annual_amendment_requires_independent_accession_and_comparable_period(self):
+        from desk import filing_challenge
+        original = "0001193125-25-000002"
+        amendment = "0001193125-25-000010"
+        folder = "https://www.sec.gov/Archives/edgar/data/1067491/" + amendment.replace("-", "") + "/"
+        metadata = dict(cik=1067491, filings={"recent": {
+            "accessionNumber": [original, amendment], "form": ["20-F", "20-F/A"],
+            "reportDate": ["2025-03-31"] * 2, "filingDate": ["2025-06-01", "2025-07-01"],
+            "primaryDocument": ["annual.htm", "amended.htm"],
+            "acceptanceDateTime": ["2025-06-01T18:00:00Z", "2025-07-01T16:34:00Z"]}})
+        fact = dict(form="20-F", accn=original, val=1000, start="2024-04-01", end="2025-03-31", filed="2025-06-01")
+        facts = dict(taxonomy="ifrs-full", cik=1067491, tag=provider.REVENUE_TAG, units={"USD": [fact]})
+        with patch.object(provider, "_read", return_value=json.dumps(facts).encode()):
+            old, = provider._filings()
+        with patch.object(provider,"collect_detailed", return_value=([old], [])):
+            base = self.run_desk("live")
+        facts["units"]["USD"].append(dict(fact, form="20-F/A", accn=amendment, filed="2025-07-01", val=923))
+        def reader(url):
+            if url == filing_challenge.SUBMISSIONS:
+                return json.dumps(metadata).encode()
+            self.assertEqual(url, provider.SEC)
+            return json.dumps(facts).encode()
+        with patch.object(provider, "_read", side_effect=reader):
+            child = self.fork(base, "url", folder + "amended.htm")
+            repeated = self.fork(child, "url", folder + amendment + "-index.htm")
+            wrong = self.fork(base, "url", folder + "unrelated-exhibit.htm")
+            removed = self.fork(base, "remove", old["id"])
+            restored = self.fork(removed, "url", folder + "amended.htm")
+            metadata["filings"]["recent"]["acceptanceDateTime"][1] = "2099-07-01T16:34:00Z"
+            future = self.fork(base, "url", folder + "amended.htm")
+        self.assertEqual(child["challenge"]["superseded"], [old["id"]])
+        self.assertEqual(child["challenge"]["decision"], "corroborated")
+        revised, = child["items"]
+        self.assertEqual((revised["value"], revised["form"], revised["supersedes"]), ("923", "20-F/A", old["id"]))
+        self.assertEqual(revised["distribution_locator"], "/units/USD/1")
+        self.assertEqual(revised["url"], folder + "amended.htm")
+        self.assertEqual(repeated["challenge"]["decision"], "already_in_snapshot")
+        self.assertEqual(wrong["challenge"]["decision"], "unverified")
+        self.assertEqual(restored["challenge"]["excluded"][0]["reason"], "unresolved_filing_lineage")
+        self.assertEqual(future["challenge"]["excluded"][0]["reason"], "outside_availability_window")
+        for row in (repeated, wrong, restored, future):
+            self.assertTrue(row["reused_decision"])
+        self.assertEqual(storage.get(self.workspace,base["id"])["items"], [old])
+
+    def test_method_versions_compared_for_recomputed_and_reused_legacy_snapshots(self):
+        from research import engine, forecast
+        base = self.run_desk("fixture")
+        # Emulate a retained run from a prior build without the method_versions field.
+        with storage.database() as db:
+            stored = json.loads(db.execute("SELECT payload FROM runs WHERE id=?", (base["id"],)).fetchone()[0])
+            del stored["method_versions"]
+            old = stored["result"]
+            old.update(prompt_version="previous-prompt", model_status="previous-model", model_calls=[
+                dict(status="validated", provider="example", model="returned-model-v1", stage="Business analyst")])
+            old["forecast"]["calculation_version"] = "previous-calculation"
+            old["risk"]["policy_version"] = "previous-policy"
+            db.execute("UPDATE runs SET payload=? WHERE id=?", (json.dumps(stored), base["id"]))
+        child = self.fork(base, "url", "https://issuer.example/infosys/amendment-1")
+        expected = {
+            "prompt_version": ("previous-prompt", engine.PROMPT_VERSION),
+            "model": ("previous-model", "deterministic fixture adapter"),
+            "model_versions": (["example/returned-model-v1"], []),
+            "calculation_version": ("previous-calculation", forecast.CALCULATION_VERSION),
+            "risk_policy_version": ("previous-policy", "research-screen-v1"),
+        }
+        self.assertEqual(child["method_changes"], {k: {"before": a, "after": b} for k, (a, b) in expected.items()})
+        repeat = self.fork(child, "evidence", "Test-only unsupported cargo claim.")
+        self.assertTrue(repeat["reused_decision"])
+        self.assertEqual(repeat["method_versions"], child["method_versions"])
+        self.assertEqual(repeat["method_changes"], {})
+        rejected = self.fork(base, "evidence", "Test-only unsupported cargo claim.")
+        self.assertTrue(rejected["reused_decision"])
+        self.assertEqual(rejected["method_versions"]["prompt_version"], "previous-prompt")
+        self.assertEqual(rejected["method_changes"], {})

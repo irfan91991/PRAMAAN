@@ -1,6 +1,6 @@
 # Current handoff
 
-**Start with [HANDOFF.md](HANDOFF.md), updated 9 December 2026 at 22:16 IST.** It supersedes the earlier checkpoint below, including its test counts, filing-access status, Git revision, deployment plan and next actions.
+**Start with [HANDOFF.md](HANDOFF.md), updated 9 December 2026 at 22:25 IST.** It supersedes the earlier checkpoint below, including its test counts, filing-access status, Git revision, deployment plan and next actions.
 
 ## Historical checkpoint — 9 December 2026, 21:46 IST
 
@@ -38,3 +38,8 @@ The three review fixes are integrated. Branch forecasts retain the revision iden
 ## External owners and event timing
 
 The owner controls the rotated model credential, provider rights/account decisions and any external publication or submission. Technical source alternatives and local fixes remain agent work. The prior session confirmed the official schedule starts 9 December at 18:00 IST and ends 10 December at 20:00 IST. The handbook gives additional round-specific deadlines. Recheck current timing before any submission. Treat publishing or submitting under the owner's account as a separate authorized action.
+
+
+## Latest checkpoint · 9 December 2026, 22:25 IST
+
+Resume from the **first two sections of [HANDOFF.md](HANDOFF.md)**. The current working tree is ahead of commit `29d44e4` in uncommitted changes. The latest run passed 55 Python tests, JavaScript syntax and 62/62 authored comparisons. Financial citations and calculator checks were independently verified, and the updated README, video and screenshots are in this checkout. The owner confirmed no licensed market feed. Live paper execution, broader coverage, final artifact retests, public deployment and submission are still open.

@@ -37,6 +37,27 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(forecast["expected_maturity"], "2027-01-06")
         self.assertTrue(any(row["status"] == "missing" for row in result["dossier"]))
 
+    def test_cash_conversion_matches_the_filing_vintage_and_period(self):
+        from research.engine import claims_for
+        flow = dict(inputs()[4], kind="cashflow", metric="operating_cash_flow", cik="issuer",
+                    accession="annual-release", value="120", id="cash")
+        profit = dict(flow, kind="filing", metric="net_profit", value="100", id="profit")
+        def ratios(*rows):
+            return [c for c in claims_for(rows) if c.get("calculation")]
+        ratio, = ratios(flow, profit)
+        self.assertEqual(ratio["evidence_ids"], ["cash", "profit"])
+        self.assertEqual(float(ratio["calculation"]["value"]), 120)
+        asset = dict(profit, metric="current_assets", period_type="instant", value="150")
+        asset.pop("period_start")
+        debt = dict(asset, id="current-debt", metric="current_liabilities", value="100")
+        (liquidity,) = ratios(asset, debt)
+        self.assertEqual(liquidity["calculation"]["value"], "1.5")
+        self.assertFalse(ratios(asset, dict(debt, period_type="duration")))
+        for changed in ({"period_start": "2025-01-01"}, {"period_type": "instant"}, {"currency":"USD"}, {"accession":"restated"},
+                        {"value":"0"}, {"value":"NaN"}):
+            self.assertEqual(ratios(flow, dict(profit, **changed)), [])
+        self.assertEqual(ratios(flow, profit, dict(profit, id="duplicate")), [])
+
     def test_quantified_scenario(self):
         base = analyze(inputs(), "fixture")
         branch = analyze(inputs(), "hypothetical", "stock return -6 percentage points")

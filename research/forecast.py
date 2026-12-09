@@ -5,6 +5,9 @@ from hashlib import sha256
 import json
 
 
+CALCULATION_VERSION = "weighted-scenarios-v1"
+
+
 def number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         raise ValueError("Expected a finite number")
@@ -73,5 +76,5 @@ def event(mode, reference, outcomes, evidence_ids, scenario, version):
             "reference": reference, "mode": mode, "horizon_sessions": 20,
             "expected_maturity": future[19].isoformat(), "outcomes": outcomes, "evidence_ids": evidence_ids,
             "definition": "Split/bonus-adjusted stock price return strictly above the NIFTY 50 price-index return; ties score zero. Ordinary dividends excluded.",
-            "resolution_policy": "exact-session-v1", "calculation_version": "weighted-scenarios-v1",
+            "resolution_policy": "exact-session-v1", "calculation_version": CALCULATION_VERSION,
             "model_version": version, "validation": "judgmental, uncalibrated", "performance_eligible": mode == "live"}

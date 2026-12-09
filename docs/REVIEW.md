@@ -66,3 +66,13 @@ After the blueprint set one PDF reader and a 40-second wall deadline, R19 passed
 The local YAML parser loaded the final blueprint. A Python Draft 2020-12 JSON Schema validator checked it against Render’s published 46,609-byte schema and returned zero errors. The schema SHA-256 was `cd87c5fb74d74772a590c0c540acf9d5d80f541c676d945b876bed61e92a25dc`. Resource provisioning, account-specific restrictions and the public service URL require separate verification. [Render’s blueprint reference](https://render.com/docs/blueprint-spec) · [Official JSON schema](https://render.com/schema/render.yaml.json)
 
 The independence claim covers the forecast, challenge and deployment checks listed here. These selected functional cases do not estimate predictive accuracy or establish that every C01–C24 gate passed. No genuine market outcome or prospective Brier score was produced.
+
+## Asynchronous run review
+
+The reviewer used a disposable SQLite server with one worker and the normal Chromium UI. A test-only gate paused fixture collection before any account mutation. The expected behavior was that reload would reattach to the same run, cancellation would persist, and another workspace could start work after the worker exited. A separate case introduced one transient HTTP 503 on the saved-run lookup during a later browser reload. Its expected result was a visible failure with the selection and run count preserved.
+
+The browser resumed polling the same running ID after reload and displayed a cancel button. A second workspace received HTTP 404 when attempting cancellation and HTTP 429 on an attempted start while the slot was occupied. Owner cancellation persisted the ingestion and cancellation stages and created zero fixture accounts for that run. After cancellation, the other workspace received HTTP 202 for a fixture and an evidence comparison. Both finished successfully, and the unverified input reused the baseline decision.
+
+The transient lookup case initially failed. The UI silently replaced the saved run, created an additional fixture and hid the temporary service error. The reviewer reported the result to the integrator for correction and retest.
+
+After the integrator's correction, the reviewer repeated the Chromium and HTTP cases against a fresh database. During the single simulated HTTP 503, the selected run ID remained identical, the page displayed the error and a reload instruction, and the database held exactly the original three runs. A subsequent reload reopened the same cancelled run. The reload-while-running, cancellation, slot reuse and asynchronous comparison cases passed again.

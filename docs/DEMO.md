@@ -4,7 +4,7 @@
 
 [Watch the captioned desk demo](media/desk-demo.mp4). The opening screens show a fresh live Infosys research run from a local application server on 9 December 2026. The subsequent screens show the labeled synthetic fixture. Enable English captions in a player that supports MP4 subtitles. The earlier [fixture-only recording](media/fixture-demo.mp4) remains available.
 
-The captured live run, `aabd3ea79f732ebf13b63a74a77cd3d5`, began at 22:00 IST. The application retrieved two annual revenue observations from Infosys Form 20-F, accession `0001193125-26-270520`. Seven Gemini 3.1 Flash-Lite selections passed validation across the analysts, cross-examinations and judge. Price and benchmark coverage was insufficient for a live forecast.
+The captured live run, `ad62f5083d288224ccbfee3568eac7b7`, began at 22:22 IST. The application retrieved ten FY2025 and FY2026 annual financial observations from Infosys Form 20-F, accession `0001193125-26-270520`. Seven Gemini 3.1 Flash-Lite selections passed validation across the analysts, cross-examinations and judge. Price and benchmark coverage was insufficient for a live forecast.
 
 | Screen | What to inspect |
 |---|---|

@@ -76,6 +76,42 @@ class ProviderTests(unittest.TestCase):
                 with self.subTest(field=field), patch.dict(rows[0]["row"], {field:wrong}):
                     self.assertEqual(provider.collect_detailed("live")[0], [])
 
+    def test_cash_and_balance_sheet_observations_use_their_statement_periods(self):
+        responses = {}
+        for metric, (offset, tag, _, _, _, quarters) in provider.ANNUAL_METRICS.items():
+            rows = []
+            for idx, year in enumerate((2025, 2026)):
+                fact = dict(adsh=provider.ANNUAL_ACCESSION, cik="1067491", ticker="INFY", form="20-F",
+                            taxonomy="ifrs", tag=tag, fiscal_year="2026", fiscal_period="FY",
+                            duration_quarters=quarters, period_end=f"{year}-03-31", uom="USD",
+                            value=-100 if metric == "operating_cash_flow" else 200)
+                rows.append(dict(row_idx=offset+idx, truncated_cells=[], row=fact))
+            responses[provider._archive_url(offset)] = {"rows": rows}
+
+        with patch.object(provider, "_read", side_effect=lambda url: json.dumps(responses[url]).encode()):
+            facts = provider._archived_financials()
+            self.assertEqual(len(facts), 8)
+            for item in facts:
+                index = 0 if item["period_end"].startswith("2025") else 1
+                entry = responses[item["distribution_url"]]["rows"][index]
+                self.assertEqual(json.loads(item["source_excerpt"]), entry["row"])
+                self.assertIn(str(entry["row_idx"]), item["distribution_locator"])
+                self.assertEqual(item["distribution_revision"], provider.ARCHIVE_REVISION)
+                if item["metric"] in {"current_assets", "current_liabilities"}:
+                    self.assertEqual(item["period_type"], "instant")
+                    self.assertNotIn("period_start", item)
+                else:
+                    self.assertEqual(item["period_type"], "duration")
+                    self.assertTrue(item["period_start"].endswith("-04-01"))
+            cash = next(item for item in facts if item["metric"] == "operating_cash_flow")
+            self.assertEqual((cash["kind"], cash["value"]), ("cashflow", "-100"))
+            source = responses[cash["distribution_url"]]["rows"][0]
+            for changed in ({"uom":"INR"}, {"tag":"ProfitLoss"}, {"duration_quarters":0},
+                            {"period_end":"2026-03-31"}, {"adsh":"wrong accession"}):
+                with self.subTest(changed=changed), patch.dict(source["row"], changed):
+                    with self.assertRaises(provider.SourceUnavailable):
+                        provider._archived_financials()
+
     def test_publication_preserves_visible_provider_passage(self):
         path = "/government/news/example"
         item = dict(title="Published bulletin", base_path=path, first_published_at=provider.stamp(provider.now()),

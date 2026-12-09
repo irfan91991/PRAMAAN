@@ -17,3 +17,15 @@ When a judge submits an already retained GOV.UK news URL, the connector re-reads
 The fixture withdrawal demonstrates the workflow with synthetic data. A live filing withdrawal still depends on a supported independently retrieved record carrying explicit revision lineage. The GOV.UK extractor is limited to its supported visible-text selection and two eligible passages per page.
 
 Run `python3 -m unittest -v tests.test_challenges` for the local retraction, publication-time, frozen snapshot and bulletin revision checks. The bulletin revision test exercises the actual extractor on controlled provider responses.
+
+## Challenging a live run with an annual filing
+
+Paste the HTTPS filing detail or primary document link for an Infosys annual report. The URL identifies an accession. The desk reads provider data through its existing server-controlled connectors. For the FY2026 Form 20-F it independently retrieves the reviewed archive rows for revenue, net profit, operating cash flow, current assets and current liabilities. Its detail page and report link identify the same observations. Repeating either link reuses the saved decision when the relevant facts are already present. [FY2026 filing detail](https://www.sec.gov/Archives/edgar/data/1067491/000119312526270520/0001193125-26-270520-index.htm)
+
+For another recent Form 20-F or 20-F/A, the desk checks the accession, issuer, form, report date and primary filename against SEC submissions metadata. It then looks for one matching annual IFRS revenue disclosure in USD for that accession. The stored evidence includes the acceptance time, source hashes and locators for both the fact and filing metadata. This path covers the current report year. Access depends on both SEC endpoints. Direct requests returned HTTP 403 on the development host on 9 December 2026. [EDGAR submissions and XBRL APIs](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
+
+An amendment may replace a saved fact when the filing history identifies a unique original annual filing for the same report date, the accepted amendment is later, the financial context agrees and the reported value changed. A competing figure without that lineage stays excluded. Fixture inputs, unrelated exhibits, absent rows and unsupported documents give no authority to withdraw a live filing. Controlled metadata and fact responses exercise an unfamiliar amendment, repeat submissions through the index, an unrelated exhibit, future publication and removal followed by attempted restoration.
+
+## Comparing methods across releases
+
+Each recomputed child records the parent and child prompt version, model adapter, distinct model versions returned by validated provider calls, forecast calculation version and research risk-policy version. The comparison shows changes to those fields alongside the evidence changes. Older runs supply the version fields already present in their saved results. A missing historical version stays unknown. An unsupported input reuses the saved method and decision even after a software update.

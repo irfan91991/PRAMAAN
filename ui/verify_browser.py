@@ -161,7 +161,7 @@ def verify(browser, url, media, live=False, pdf_review=None):
             caption("Live Infosys research uses reported annual financials and a real Gemini debate. Missing prices withhold the forecast.")
             screenshot("live-research")
             hold(5)
-            filing = max(filings,key=lambda r:r["period_end"])
+            filing = max((r for r in filings if r.get("metric") == "revenue"), key=lambda r:r["period_end"])
             browser.script("showEvidence(arguments[0])", filing["id"])
             browser.wait("document.querySelector('.evidence[open] blockquote')")
             caption("Open the filing. The citation identifies the financial statement, period, publication time and original document.")

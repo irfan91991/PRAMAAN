@@ -1,6 +1,23 @@
-# PRAMAAN handoff · 9 December 2026, 22:16 IST
+# PRAMAAN handoff · 9 December 2026, 22:25 IST
 
-**Continue from this checkout.** The owner wants to deploy on Render Free themselves and explicitly chose to keep this build local. The application, media and deployment changes span modified and untracked files. HEAD when checked was `d9fd5be` on `main`. A fresh clone of that commit will omit working-tree changes. No public Render instance, platform receipt or final judged revision was verified. Read [PROJECT_MASTER.md](../PROJECT_MASTER.md) for the full brief.
+**Resume this working tree on main.** The last committed revision is `29d44e4`. The implementation below includes subsequent modified and untracked files. The owner confirmed there is no authorized market-data provider and intends to deploy on Render themselves. There is no verified public URL, submitted build or platform receipt.
+
+## Current implementation and verification
+
+- Expanded the Infosys 20-F path from annual revenue to five measures for FY2025 and FY2026. The live collector retrieved ten observations plus a government news passage and derived sentiment. The independent review checked 10/10 statement figures, 5/5 calculations, 20/20 publication-time decisions and 5/5 incompatible-input cases. [Financial review](FINANCIAL_REVIEW.md)
+- Added EDGAR primary-document and filing-index challenge handling, explicit annual amendment lineage, and method-version comparisons for recomputed branches. The known FY2026 index matched all ten observations. Direct EDGAR access returned HTTP 403 on this host. The unfamiliar amendment workflow was exercised with controlled inputs. [Challenges](CHALLENGES.md)
+- Implemented asynchronous HTTP runs, browser progress, cancellation and reattachment after reload, preserving the synchronous API for existing callers. Independent Chromium checks verified session isolation, slot reuse and recovery after a transient HTTP 503. [Review](REVIEW.md)
+- Extended the fixture ledger across instruments and sectors. The basket rehearsal passed with SQLite and PostgreSQL, including three fills in two sectors, a rejected concentration increase and corporate actions. SQLite migration 006 and PostgreSQL migration 002 are required. [Paper](PAPER.md)
+- Added model usage summaries and request/context limits, expanded the README, and recorded a new 79.75-second captioned video with live run `ad62f5083d288224ccbfee3568eac7b7`. Seven Gemini stages validated; the forecast was withheld for missing market references. Browser checks also exercised fixture accounting, amendments, withdrawal, a clipped PDF, and mobile layout. [Demo](DEMO.md)
+- At 22:25 IST, `make verify` passed **55 Python tests** and the JavaScript syntax check. `make evaluate` passed **62/62 authored comparisons**. Additional independently registered cases and their execution status are in [HOLDOUT.md](HOLDOUT.md).
+
+## Next three actions
+
+1. Finish the live paper execution work recorded in [PAPER.md](PAPER.md). Keep the existing live account and trusted fixture ledger separate. Exercise the pending-order, idempotency, quote-time, session, liquidity, action and permission checks locally before enabling any operator path. Genuine V0/V1/V3 validation needs an authorized INFY/benchmark/calendar source and further execution observations. One company's research is currently supported. Broader coverage and genuine forward outcomes remain outstanding.
+2. Read [HOLDOUT.md](HOLDOUT.md), execute any pending cases and follow up on findings. Re-run verification, build a fresh archive after the last edits, independently extract it and run bootstrap/fixture/evaluation. Rebuild Docker and repeat SQLite/PostgreSQL checks against the current release. Archive and Docker verification below applies to the **earlier** working tree. The older preview on port 8787 may still have the prior coordinator loaded. Restart it before judging.
+3. Use [DEPLOY.md](DEPLOY.md) and [SUBMISSION.md](SUBMISSION.md) for the owner-controlled Render deployment and platform submissions. Capture an outside HTTPS rerun, persistence after restart, build revision and platform receipts before marking delivery complete.
+
+## Historical checkpoint at 22:16 IST
 
 ## Local verification completed at resume
 

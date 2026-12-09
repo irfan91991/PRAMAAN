@@ -6,16 +6,17 @@ from decimal import Decimal, InvalidOperation
 from .debate import debate
 from .evaluation import scoreboard
 from .forecast import event, identifier, withheld
-from .model import Model, ModelUnavailable
+from .model import Model, ModelUnavailable, run_usage
 from sources.market import may_send_to_model
 
-PROMPT_VERSION = "constrained-debate-v2"
+PROMPT_VERSION = "constrained-debate-v3"
 KINDS = {"filing", "price", "benchmark", "calendar", "news", "sentiment", "valuation", "cashflow"}
 TOPICS = (
     ("Business and revenue drivers", {"business"}),
     ("Reported financial results", {"filing"}),
     ("Comparable valuation", {"valuation"}),
-    ("Balance sheet and cash conversion", {"cashflow"}),
+    ("Balance sheet", {"balance_sheet"}),
+    ("Operating cash flow", {"cashflow"}),
     ("Catalysts and uncertainties", {"news"}),
     ("Market observations", {"price", "benchmark"}),
     ("News coverage and sentiment", {"news", "sentiment"}),
@@ -125,6 +126,57 @@ def revenue_change(items):
                             "input_unit": current["unit"], "output_unit": "percent", "value": str(change)}}
 
 
+def financial_ratios(items):
+    """Pair statement rows only within the same issuer, reporting basis and filing vintage."""
+    ratios = [
+        ("operating_cash_flow", "net_profit", "cashflow", "filing", "duration"),
+        ("current_assets", "current_liabilities", "filing", "filing", "instant"),
+    ]
+    claims = []
+    for top, bottom, top_kind, bottom_kind, period_type in ratios:
+        groups = {}
+        for row in items:
+            metric = row.get("metric")
+            if (row["kind"], metric) not in {(top_kind, top), (bottom_kind, bottom)}:
+                continue
+            fields = ("cik", "accession", "period_end", "basis", "currency", "unit")
+            if period_type == "duration":
+                if row.get("period_type", "duration") != "duration":
+                    continue
+                fields += ("period_start",)
+            elif row.get("period_type") != "instant" or row.get("period_start"):
+                continue
+            key = tuple(row.get(field) for field in fields)
+            if all(key):
+                groups.setdefault(key, {}).setdefault(metric, []).append(row)
+        for group in groups.values():
+            if len(group.get(top, [])) != 1 or len(group.get(bottom, [])) != 1:
+                continue
+            first, second = group[top][0], group[bottom][0]
+            try:
+                numerator, denominator = (Decimal(str(r.get("value"))) for r in (first, second))
+                if not numerator.is_finite() or not denominator.is_finite() or denominator <= 0:
+                    continue
+                value = numerator / denominator
+                end = first["period_end"]
+                if period_type == "duration":
+                    value *= 100
+                    description = f"Operating cash flow was {value:.2f}% of net profit for the period ended {end}."
+                    formula, unit = "100 × operating cash flow / net profit", "percent"
+                else:
+                    description = f"At {end}, current assets were {value:.2f} times current liabilities."
+                    formula, unit = "current assets / current liabilities", "times"
+            except ArithmeticError:
+                continue
+            ids = [first["id"], second["id"]]
+            claims.append({"id": identifier(top, bottom, "ratio-v1", ids, str(value)), "type": "DERIVED_VALUE",
+                           "text": description, "evidence_id": first["id"], "evidence_ids": ids,
+                           "locator": first["locator"], "calculation": {"formula": formula, top: str(numerator),
+                               bottom: str(denominator), "input_unit": first["unit"], "output_unit": unit,
+                               "value": str(value)}})
+    return claims
+
+
 def claims_for(items):
     claims = []
     for item in items:
@@ -137,6 +189,7 @@ def claims_for(items):
     derived = revenue_change(items)
     if derived:
         claims.append(derived)
+    claims.extend(financial_ratios(items))
     return claims
 
 
@@ -156,7 +209,8 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
     model = None
     dossier = []
     for topic, kinds in TOPICS:
-        ids = [i["id"] for i in items if i["kind"] in kinds]
+        ids = [i["id"] for i in items if i["kind"] in kinds or (topic == "Balance sheet" and
+               i.get("metric") in {"current_assets", "current_liabilities"} and i["kind"] == "filing")]
         dossier.append({"topic": topic, "evidence_ids": ids, "status": "sources available" if ids else "missing"})
     limitations = ["Scenario returns and weights are judgments. Forward performance has not been measured."]
     model_status = "fixture adapter" if mode == "fixture" or fixture else "unavailable"
@@ -184,8 +238,12 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
         if not debate_items:
             raise ValueError("No admissible source passages are available to the research adapter.")
         context = [{k: i[k] for k in ("id", "kind", "text")} for i in debate_items]
-        growth = next((c for c in claims if c.get("calculation")), None)
-        analysts, cross, judge, outcomes = debate(context, scenario, model, growth if model else None)
+        growth = next((c for c in claims if "prior" in c.get("calculation", {})), None)
+        cash_claims = [c for c in claims if "operating_cash_flow" in c.get("calculation", {})]
+        ends = {i["id"]: i.get("period_end", "") for i in debate_items}
+        latest_cash = max(cash_claims, key=lambda c: ends.get(c["evidence_id"], ""), default=None)
+        analysts, cross, judge, outcomes = debate(context, scenario, model, growth if model else None,
+                                                   latest_cash if model else None)
         if fixture and model is None:
             change = Decimal(growth["calculation"]["value"]) if growth else None
             weights = [.50, .15, .35]
@@ -235,6 +293,7 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
     finally:
         if model:
             result["model_calls"] = model.log
+            result["model_usage"] = run_usage(model.log)
     forecast = result["forecast"]
     eligible = (forecast["status"] == "pending" and forecast["expected_stock_return"] > 0
                 and forecast["expected_downside"] < .03 and forecast["p_outperform"] > .5)

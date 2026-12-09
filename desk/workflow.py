@@ -11,7 +11,7 @@ from datetime import datetime, time, timedelta, timezone
 from http.client import HTTPException
 from urllib.parse import urlsplit
 
-from . import storage
+from . import filing_challenge, storage
 
 pdf_readers = threading.BoundedSemaphore(max(1, min(2, int(os.getenv("DESK_PDF_WORKERS", "2")))))
 pdf_wall_seconds = max(1, min(40, int(os.getenv("DESK_PDF_TIMEOUT", "5"))))
@@ -65,6 +65,18 @@ def fingerprint(items):
     return hashlib.sha256(payload).hexdigest()
 
 
+def method_versions(result, calculation_default=None):
+    forecast = result.get("forecast", {})
+    validated = [call for call in result.get("model_calls", []) if call.get("status") == "validated" and call.get("model")]
+    return {
+        "prompt_version": result.get("prompt_version"),
+        "model": result.get("model_status"),
+        "model_versions": sorted({f"{call['provider']}/{call['model']}" for call in validated if call.get("provider")}),
+        "calculation_version": forecast.get("calculation_version", calculation_default),
+        "risk_policy_version": result.get("risk", {}).get("policy_version"),
+    }
+
+
 def source_time(value):
     stamp = datetime.fromisoformat(value)
     if stamp.utcoffset() is None:
@@ -108,9 +120,16 @@ def eligible_delta(row, snapshot, inactive, origin, cutoff):
             if not prior or row["kind"] != "filing" or prior["kind"] != "filing":
                 return "unknown_revision_target"
             fields = ("metric","currency","unit","basis","period_start","period_end")
+
+            def identity(record):
+                cik = record.get("cik")
+                if not cik and origin == "live" and filing_challenge.period_key(record):
+                    cik = filing_challenge.CIK
+                return (record.get("symbol"), record.get("entity_id"), cik)
+
             if (row.get("version") not in {"amended", "retracted"} or
                 any(not row.get(key) or row[key] != prior.get(key) for key in fields) or
-                any(row.get(key) != prior.get(key) for key in ("symbol","entity_id","cik")) or
+                identity(row) != identity(prior) or
                 source_time(row["observed_at"]) <= source_time(prior["observed_at"])):
                 return "incompatible_revision"
     except (KeyError, TypeError, ValueError):
@@ -159,6 +178,7 @@ def recheck_bulletin(challenge, rows, snapshot, cutoff):
 
 def execute(workspace, run):
     from research.engine import analyze
+    from research.forecast import CALCULATION_VERSION
     from sources.provider import collect_detailed, verify_delta, verify_pdf_pages
 
     if not storage.save(run, "running", "ingestion"):
@@ -174,6 +194,7 @@ def execute(workspace, run):
         run["scenario"] = parent.get("scenario")
         run["source_notices"] = list(parent.get("source_notices", []))
         inactive = set(parent.get("inactive_evidence_ids", []))
+        retired_periods = {tuple(key) for key in parent.get("inactive_filing_periods", [])}
         prior_challenge = parent.get("challenge") or {}
         inactive.update(prior_challenge.get("superseded", []))
         if prior_challenge.get("decision") == "removed_from_comparison":
@@ -184,6 +205,7 @@ def execute(workspace, run):
         kind, value = challenge["kind"], challenge["text"]
         prior_news_ids = {i["id"] for i in items if i["kind"] == "news"}
         if kind == "remove":
+            retired_periods.update(key for i in items if i["id"] == value and (key := filing_challenge.period_key(i)))
             items = [i for i in items if i["id"] != value]
             inactive.add(value)
             challenge.update(decision="removed_from_comparison", evidence_id=value)
@@ -203,7 +225,14 @@ def execute(workspace, run):
             delta = []
             current_passages = {}
             obsolete = set()
-            if kind == "url" and run["origin_mode"] == "live" and existing_news:
+            original_accessions = set()
+            filing_link = filing_challenge.link_identity(value) if kind == "url" and run["origin_mode"] == "live" else None
+            if filing_link:
+                try:
+                    delta, original_accessions = filing_challenge.read_filing(challenge, *filing_link)
+                except (OSError, ValueError, KeyError, TypeError, IndexError, ArithmeticError, HTTPException):
+                    challenge["decision"] = "verification_unavailable"
+            elif kind == "url" and run["origin_mode"] == "live" and existing_news:
                 delta, obsolete, current_passages = recheck_bulletin(challenge, existing_news, snapshot, cutoff)
             elif kind in {"url","evidence"} and (kind == "url" or not match):
                 try:
@@ -213,6 +242,8 @@ def execute(workspace, run):
             if kind == "pdf" and not match:
                 matched_pages = [p for p in challenge.get("passages", []) if p.get("visual_agreement") == "matched"]
                 delta = verify_pdf_pages(matched_pages, items, run["origin_mode"])
+            if run["origin_mode"] == "live":
+                delta = filing_challenge.reconcile(challenge, delta, original_accessions, snapshot, retired_periods)
             reviewed = []
             notice_ids = {r["id"] for r in run["source_notices"]}
             for row in delta:
@@ -220,6 +251,8 @@ def execute(workspace, run):
                     challenge.update(decision="already_in_snapshot", evidence_id=row["id"])
                     continue
                 reason = eligible_delta(row, snapshot, inactive, run["origin_mode"], cutoff)
+                if not reason and not row.get("supersedes") and filing_challenge.period_key(row) in retired_periods:
+                    reason = "previously_removed_or_superseded"
                 if reason:
                     challenge.setdefault("excluded", []).append({"id":row["id"],"reason":reason})
                 else:
@@ -227,6 +260,7 @@ def execute(workspace, run):
             if reviewed or obsolete:
                 retired = {i["supersedes"] for i in reviewed if i.get("supersedes")} | obsolete
                 inactive.update(retired)
+                retired_periods.update(key for i in items if i["id"] in retired and (key := filing_challenge.period_key(i)))
                 notices = [i for i in reviewed if i.get("version") == "retracted"]
                 run["source_notices"].extend(notices)
                 items = [current_passages.get(i["id"], i) for i in items if i["id"] not in retired]
@@ -242,6 +276,7 @@ def execute(workspace, run):
                                  else "available_by_baseline")
             reuse = not reviewed and not obsolete
         run["inactive_evidence_ids"] = sorted(inactive)
+        run["inactive_filing_periods"] = sorted(retired_periods)
         if {i["id"] for i in items if i["kind"] == "news"} != prior_news_ids:
             items = update_sentiment(items, run["origin_mode"])
     else:
@@ -266,7 +301,15 @@ def execute(workspace, run):
         return
     mode = "hypothetical" if scenario else run["origin_mode"]
     run["result"] = parent["result"].copy() if reuse else analyze(items, mode, scenario)
+    previous_versions = None
     if parent:
+        previous_versions = parent.get("method_versions") or method_versions(parent["result"])
+    run["method_versions"] = previous_versions if reuse else method_versions(run["result"], CALCULATION_VERSION)
+    if parent:
+        run["method_changes"] = {} if reuse else {
+            field: {"before": previous_versions.get(field), "after": value}
+            for field, value in run["method_versions"].items() if previous_versions.get(field) != value
+        }
         run["reused_decision"] = reuse
         run["baseline_revision_id"] = parent["result"].get("forecast", {}).get("revision_id")
         run["forecast_context"] = {"branch": run["mode"], "performance_eligible": False,

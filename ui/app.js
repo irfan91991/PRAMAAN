@@ -68,7 +68,7 @@ function link(title, href, cls = "") {
 function noticeText(text) {
   notice.replaceChildren(...(text ? [el("div", "notice-text", text)] : []));
 }
-async function request(path, body) {
+async function request(path, body, background = false) {
   const options = {
     headers: { Accept: "application/json" },
     credentials: "same-origin",
@@ -79,14 +79,18 @@ async function request(path, body) {
       headers: { ...options.headers, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+  if (background) options.headers.Prefer = "respond-async";
   const res = await fetch(path, options);
   const data = await res.json().catch(() => null);
-  if (!res.ok)
-    throw new Error(
+  if (!res.ok) {
+    const error = new Error(
       typeof data?.error === "string"
         ? data.error
         : "Request failed (" + res.status + ").",
     );
+    error.status = res.status;
+    throw error;
+  }
   if (!data || typeof data !== "object")
     throw new Error("The desk returned an unreadable response.");
   return data;
@@ -114,11 +118,35 @@ function viewLink(title, page, primary = false) {
 async function loadRun(run) {
   if (!run?.id)
     throw new Error("The desk returned a run without an identifier.");
+  sessionStorage.setItem("pramaan.run", run.id);
+  if (["queued", "running"].includes(run.status)) {
+    const path = "/api/runs/" + encodeURIComponent(run.id);
+    const status = el("span");
+    const cancel = el("button", "", "Cancel run");
+    cancel.type = "button";
+    cancel.onclick = async () => {
+      cancel.disabled = true;
+      try {
+        await request(path + "/cancel", {});
+      } catch (error) {
+        status.textContent = error.message;
+        cancel.disabled = false;
+      }
+    };
+    notice.replaceChildren(el("div", "notice-text", status, " ", cancel));
+    while (["queued", "running"].includes(run.status)) {
+      const stage = arr(run.stages).at(-1)?.stage;
+      status.textContent = stage === "snapshot_frozen" ? "Analyzing the saved evidence…"
+        : run.status === "running" ? "Collecting evidence…" : "Waiting for the research worker…";
+      await new Promise(resolve => setTimeout(resolve, 700));
+      run = await request(path);
+    }
+    noticeText("");
+  }
   state.run = run;
   state.parent = null;
   state.portfolio = null;
   state.forecasts = await request("/api/forecasts?event=" + encodeURIComponent(run.result?.forecast?.event_id || ""));
-  sessionStorage.setItem("pramaan.run", run.id);
   state.runs = [run, ...state.runs.filter((x) => x.id !== run.id)].slice(0, 25);
   if (run.parent_id)
     state.parent = await request(
@@ -131,7 +159,7 @@ function startRun(mode) {
       (mode === "live" ? "live sources" : "the fixture snapshot") +
       " and running the desk…",
     async () => {
-      await loadRun(await request("/api/runs", { mode }));
+      await loadRun(await request("/api/runs", { mode }, true));
       location.hash = "research";
     },
   );
@@ -359,6 +387,8 @@ function research() {
         (b.period_end || "").localeCompare(a.period_end || ""))[0];
   const keyClaims = [
     supported.find((c) => c.calculation),
+    supported.filter(c => c.calculation?.operating_cash_flow).at(-1),
+    supported.filter(c => c.calculation?.current_assets).at(-1),
     ...["filing", "price"].map((kind) =>
       supported.find((c) => c.evidence_id === findRecent(kind)?.id),
     ),
@@ -506,6 +536,7 @@ function research() {
         model_status: res.model_status,
         knowledge_cutoff: r.knowledge_cutoff,
         stages: r.stages,
+        ...(res.model_usage && !r.reused_decision ? { model_usage: res.model_usage } : {}),
         model_calls: r.reused_decision ? "Decision reused from saved run" : res.model_calls,
         error: r.error,
         limitations: res.limitations,
@@ -599,15 +630,19 @@ function portfolio() {
     ) : null,
     section("Holdings"),
     ledgerTable(
-      ["Instrument", "Shares", "Marked price", "Market value"],
+      ["Instrument", "Sector", "Shares", "Marked price", "Market value"],
       positions.map((position) => [
         position.symbol,
+        position.sector || "Unspecified",
         position.quantity,
         inr(position.price_inr),
         inr(position.quantity * position.price_inr),
       ]),
       "The account currently holds no positions.",
     ),
+    a.sector_value_inr && Object.keys(a.sector_value_inr).length
+      ? audit("Exposure by sector", ledgerTable(["Sector", "Market value"],
+          Object.entries(a.sector_value_inr).map(([sector, amount]) => [sector, inr(amount)]), "")) : null,
     section("Order ledger"),
     ledgerTable(
       ["Order", "Shares", "Status", "Created"],
@@ -629,6 +664,7 @@ function portfolio() {
           section("Paper fills"),
           list(
             arr(a.ledger).map((entry) => ({
+              instrument: entry.symbol || "INFY",
               shares: entry.quantity_delta,
               execution_price: inr(entry.price / 100),
               fee: inr(entry.fee / 100),
@@ -712,6 +748,9 @@ function changeView() {
           arr(r.challenge.superseded).length ? audit("Retired evidence IDs", valueNode(r.challenge.superseded)) : null,
         )
       : null,
+    r.method_changes && Object.keys(r.method_changes).length
+      ? panel(over("Research method changed"), p("This comparison also reflects a change in how the desk ran the analysis."),
+          valueNode(r.method_changes)) : null,
     r.reused_decision
       ? small(
           "The item added no admitted evidence. The saved decision was reused.",
@@ -861,7 +900,7 @@ function challenge() {
         await request("/api/runs/" + encodeURIComponent(r.id) + "/challenge", {
           kind: method.value,
           text,
-        }),
+        }, true),
       );
       draft.text = "";
       draft.file = null;
@@ -923,12 +962,15 @@ async function init() {
     if (id) {
       try {
         await loadRun(await request("/api/runs/" + encodeURIComponent(id)));
-      } catch {
+      } catch (error) {
+        if (error.status !== 404) {
+          throw new Error("Could not reopen the saved run. Reload this page to retry. " + error.message);
+        }
         sessionStorage.removeItem("pramaan.run");
       }
     }
     if (!state.run)
-      await loadRun(await request("/api/runs", { mode: "fixture" }));
+      await loadRun(await request("/api/runs", { mode: "fixture" }, true));
     if (location.hash === "#portfolio") await fetchPortfolio();
   } catch (e) {
     noticeText(e.message);

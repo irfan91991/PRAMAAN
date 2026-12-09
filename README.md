@@ -2,33 +2,62 @@
 
 PRAMAAN researches Infosys from filings and government news, calculates changes from reported figures, and runs three analysts plus a synthesis judge. Challenge a saved report with text, a permitted URL, a PDF, a hypothetical premise, or a source removal. The comparison records which claims, forecast assumptions and paper decisions changed.
 
-**New agent:** read PROJECT_MASTER.md, then [docs/PROGRESS.md](docs/PROGRESS.md) for the handoff, blockers and first tasks. The [validation record](docs/VALIDATION.md) distinguishes local fixture evidence from live checks.
+**Try the desk.** Open Research, click a filing citation, then open **Published claims → Reproduce calculation**. Use **Challenge this thesis** to add evidence or run a hypothetical. The change report links back to the saved baseline. [Captioned walkthrough](docs/media/desk-demo.mp4) · [Screenshots and demo script](docs/DEMO.md)
 
-## Start locally
+**Release status.** The locally tested company is Infosys (NSE INFY). Live research retrieves annual financial statements and attributed news. The owner has no authorized provider for current INFY and NIFTY 50 closes and the calendar through maturity. Live forecasts therefore show **Withheld**. The fixture demonstrates a probability and a simulated fill. Public Render deployment and competition submission are pending. [Handoff and remaining gates](docs/HANDOFF.md)
 
-From the repository root, run `make bootstrap migrate dev` and open http://127.0.0.1:8787. The desk opens a labeled fixture. Inspect a filing or forecast, open the paper portfolio, then use Challenge to compare an item with the saved run. The live refresh button attempts actual sources.
+## Run locally
 
-| Command | Purpose |
+Use Python 3.11 or newer and Make. Node is required for the JavaScript syntax check. On Linux, PDF verification also needs pip, compatible binary wheels and `libseccomp.so.2`. From the repository root:
+
+```sh
+make bootstrap
+make migrate
+make dev
+```
+
+Open [the local desk](http://127.0.0.1:8787). A new browser session starts with a labeled fixture. No external credential is needed for this path. The service uses SQLite at `.state/desk.sqlite` by default and applies migrations on startup. Set `DESK_DB` to a fresh path for an isolated rehearsal.
+
+For live research, configure the server using the names in [.env.example](.env.example) and restart it. The verified provider is Gemini with `GEMINI_API_KEY` and `PRAMAAN_MODEL=gemini-3.1-flash-lite`. The optional OpenAI adapter uses `PRAMAAN_MODEL_PROVIDER=openai`, a selected model and `OPENAI_API_KEY`. For PDF intake, run `make pdf-reader` before starting the service. [PDF setup and input limits](docs/PDF.md)
+
+| Command | What it verifies or produces |
 |---|---|
-| `make fixture` | Run the deterministic one-company workflow from the CLI |
-| `make verify` | Run Python tests and check browser JavaScript syntax |
-| `make evaluate` | Regenerate docs/evaluation.json from the labeled development cases |
-| `python3 -m research.model` | Check the configured model with one structured request |
-| `python3 -m research.verify_debate` | Exercise the real model over labeled synthetic evidence |
-| `make live-smoke` | Exercise the live desk and exit nonzero when degraded |
-| `make pdf-reader` | Install the optional pinned PDF extraction dependency on Linux |
-| `python3 -m desk.paper` | Exercise a fixture fill, split and dividend with an auditable closing account |
-| `make build` | Create the source and demo bundle in dist/pramaan.tar.gz |
+| `make fixture` | A synthetic dossier, probability and isolated paper account |
+| `make verify` | Python tests and JavaScript syntax. Install the optional PDF reader for full coverage. |
+| `make evaluate` | Named development cases and timings in `docs/evaluation.json` |
+| `python3 -m research.model` | One structured call to the configured provider |
+| `python3 -m research.verify_debate` | Real model calls over synthetic evidence |
+| `make live-smoke` | Fresh source and model checks. A degraded result exits nonzero and lists the missing inputs. |
+| `python3 -m desk.paper --basket` | Multi-instrument fixture rehearsal, sector limits and corporate actions |
+| `make build` | Source, migrations, Render configuration and demo media in `dist/pramaan.tar.gz` |
 
-The fixture works with Python's standard library. Use Python 3.11 or later and Node for the JavaScript syntax check. SQLite stores local state under .state/. The optional PDF reader also requires libseccomp.so.2. Set GEMINI_API_KEY privately in the ignored .env file and select the Gemini model via PRAMAAN_MODEL. The server reads configuration at startup. Environment settings are listed in .env.example.
+## Research and evidence
 
-## Research, forecasts and paper accounts
+The reviewed FY2026 Infosys Form 20-F supplies two years of consolidated revenue, net profit, operating cash flow, current assets and current liabilities. Each observation has a statement locator, reporting period, unit and source record. The desk calculates year-on-year revenue change, cash flow as a percentage of net profit and the current ratio. The two sides of a financial ratio must belong to the same issuer, filing, reporting period, currency and basis. Quarterly results, a comparable-company valuation and broader company coverage remain open.
 
-The live desk retrieves the Infosys FY2026 Form 20-F comparative revenue figures, recent official GOV.UK bulletins and a vocabulary-based sentiment measure. Each record exposes its source, timestamp and coverage. Gemini 3.1 Flash-Lite makes three independent analyst selections, three cross-examinations and a synthesis selection. Numerical calculations and source eligibility run in application code. The validation record distinguishes live executions from the deterministic fixture.
+The news connector retrieves English GOV.UK announcements naming Infosys from the preceding 30 days. The sentiment measure counts vocabulary in the retained passages and exposes its corpus. Filing retrieval falls back to a reviewed CC0 distribution of SEC data when direct EDGAR access fails. Publication, observation and retrieval times are recorded separately. [Sources, freshness and terms](docs/SOURCES.md)
 
-A forecast estimates the probability of split/bonus-adjusted INFY price return exceeding the NIFTY 50 price-index return over 20 exchange sessions. The method sums weights of explicit judgmental scenarios. An eligible reference requires a permitted equity close, benchmark close and versioned calendar. Current public feeds reviewed for this project do not cover the desk's simulation use. The default live run withholds the forecast; the synthetic fixture exercises the full probability and paper-account path. No prospective accuracy claim is available. [Market input contract](docs/MARKET.md) · [Forecast history and resolution](docs/FORECASTS.md)
+Three analysts take independent first passes, each selects a peer objection, and a separate judge synthesizes the result. The model selects from bounded arguments and cites admitted evidence IDs. Application code validates selections, calculates financial values, checks source eligibility and writes the paper ledger. Source documents, judge submissions and model responses have no accounting authority. The run audit exposes model attempts, latency and available token usage. OpenAI Codex assisted with development. [Architecture decisions](docs/DECISIONS.md)
 
-The fixture starts with INR 1,000,000 virtual cash. Risk checks run before proposal acceptance and again on fill. One transaction updates cash, positions, fees and ledger history. A branch can propose a different action without changing the parent account. Live paper execution remains disabled. The application is for research and education and promises no returns. OpenAI Codex assisted with development. [Paper accounting](docs/PAPER.md) · [Architecture decisions](docs/DECISIONS.md)
+## Challenge a saved thesis
+
+1. Open a completed research run and select **Challenge this thesis**. Text, a supported public URL or a PDF enters the evidence check. A submitted document retains its channel and provenance. The PDF reader compares visible English text with extraction on up to three pages of a document within its size and page limits.
+2. Select **Run a hypothetical scenario** to change an assumption. For the fixture, try `stock return -5 percentage points`. Select **Compare without a source** to examine a dependency.
+3. Inspect the decision, the before/after claims, the forecast and the paper consequence. An uncorroborated item reuses the previous decision. The saved baseline remains available in history. The browser shows progress during analysis and can cancel active research.
+
+Each browser session owns its runs and portfolio. Live refresh acquires a new snapshot. A comparison freezes the parent and records newly corroborated evidence separately. [Supported challenge sources and examples](docs/CHALLENGES.md)
+
+## Forecast and paper accounting
+
+The target is whether the stock's split/bonus-adjusted price return strictly exceeds the NIFTY 50 price-index return from a shared closing session to the twentieth subsequent exchange session. Ordinary dividends are excluded on both sides. The probability sums the judgmental weights of outcomes in which the stock wins. Both instruments can lose value in a winning relative outcome. Event revisions and maturity corrections are retained. The scoreboard uses the first eligible issue and shows Brier score, log loss and reliability-bin counts when events resolve. No forward accuracy has been established. [Market input contract](docs/MARKET.md) · [Outcome import and scoring](docs/FORECASTS.md)
+
+The fixture begins with INR 1,000,000 in virtual cash. Orders use whole shares, a 1% volume participation cap, 10 basis points of slippage and a 5 basis point fee. Position, sector, cash, stress, turnover and drawdown checks govern the account. A fill commits cash, holdings, fees and ledger entries in one transaction. The basket rehearsal uses synthetic instruments and joint stresses. Splits and dividends have explicit accounting rules. This is an educational paper simulation with no brokerage connection or promised returns. [Paper policy and settlement](docs/PAPER.md)
+
+## Deploy and recover
+
+Build locally with `docker build -t pramaan-desk:local .`. The Render Blueprint supplies a Docker service and PostgreSQL. Set the provider secret privately. For PostgreSQL use `DESK_DATABASE_URL` and leave `DESK_DB` empty. Use `COOKIE_SECURE=1` with HTTPS. Check `/health` for the process and `/ready` for storage, then run a fixture and a live refresh to check the dependencies themselves.
+
+If a provider fails, inspect **Source coverage** and **Run details and limitations**, or use the dated walkthrough for a demonstration. A fresh live refresh creates a separate attempt. The runbook covers migrations, restart recovery, free-tier database expiry and backups. [Render deployment](docs/DEPLOY.md) · [Submission checklist](docs/SUBMISSION.md)
 
 ## Requirement coverage
 

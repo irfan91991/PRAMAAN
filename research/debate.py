@@ -2,10 +2,10 @@
 from .forecast import number
 
 ROLES = {
-    "Business analyst": (("filing",), (
+    "Business analyst": (("filing", "cashflow"), (
         ("The reported results provide a starting point for judging demand.", "A single result cannot establish repeatable growth.", "Compare recurring revenue and cash conversion across periods."),
         ("I would wait for evidence that earnings translate into cash.", "Working capital and one-off items can distort a headline result.", "Revisit after comparable cash-flow and earnings figures are available."))),
-    "Skeptical analyst": (("filing", "valuation"), (
+    "Skeptical analyst": (("filing", "valuation", "cashflow"), (
         ("The case depends on the price paid for future earnings.", "Better results can already be reflected in the share price.", "Revisit when comparable valuation and earnings assumptions can be checked."),
         ("A forecast based on one reporting period has a weak foundation.", "A short history can conceal reversals or accounting changes.", "Check a comparable earlier period and the reporting basis."))),
     "Market analyst": (("price", "benchmark", "quote", "market", "news", "sentiment"), (
@@ -26,7 +26,7 @@ def select_index(raw, key, size):
     return value
 
 
-def debate(items, scenario, model, growth_claim=None):
+def debate(items, scenario, model, growth_claim=None, cash_claim=None):
     analysts = []
     cross = []
     for role, (kinds, choices) in ROLES.items():
@@ -43,6 +43,13 @@ def debate(items, scenario, model, growth_claim=None):
                                growth_claim["text"],
                                "Check the next comparable period for a reversal and examine the reporting basis.")
             choices = (comparative, *choices)
+        cash_choice = None
+        if (cash_claim and role == "Business analyst" and
+                set(cash_claim["evidence_ids"]) <= {i["id"] for i in relevant}):
+            cash_choice = len(choices)
+            choices = (*choices, (cash_claim["text"],
+                                  "Working capital timing can change the cash collected in a single year.",
+                                  "Compare operating cash flow with net profit in the next annual accounts."))
         if relevant and all(i["kind"] in {"news", "sentiment"} for i in relevant):
             choices = choices[1:]
         if not relevant:
@@ -65,6 +72,8 @@ def debate(items, scenario, model, growth_claim=None):
         prompt = {"choices": [c[0] for c in choices], "evidence": relevant, "hypothetical": scenario}
         if comparative:
             prompt["reproduced_calculation"] = growth_claim["calculation"]
+        if cash_choice is not None:
+            prompt["cash_conversion"] = cash_claim["calculation"]
         if model:
             index, ids = model.select(role, f"As {role}, select the most defensible inference using your lens. "
                                       'Return {"choice":zero-based index,"evidence_ids":[relevant source IDs]}.',
@@ -74,6 +83,8 @@ def debate(items, scenario, model, growth_claim=None):
         position, objection, change = choices[index]
         if comparative and index == 0:
             ids = list(dict.fromkeys([*ids, *growth_claim["evidence_ids"]]))
+        if index == cash_choice:
+            ids = list(dict.fromkeys([*ids, *cash_claim["evidence_ids"]]))
         analysts.append({"role": role, "position": position, "objection": objection, "change_condition": change,
                          "evidence_ids": ids})
     for role in ROLES:

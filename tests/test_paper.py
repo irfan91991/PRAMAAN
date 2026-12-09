@@ -66,6 +66,7 @@ class PaperLifecycleTests(unittest.TestCase):
         # A pre-004 account has only the original fill, account and order records.
         with storage.database() as db:
             db.execute("DELETE FROM sim_risk WHERE account=?", (self.account,))
+            db.execute("DELETE FROM sim_positions WHERE account=?", (self.account,))
         self.assertEqual(self.snapshot()["positions"], before["positions"])
         order = self.order("sell", "sell", 80, minute=2)
         self.assertEqual(self.fill(order, minute=3), "filled")
@@ -131,3 +132,56 @@ class PaperLifecycleTests(unittest.TestCase):
         self.assertEqual(self.fill(self.order("blocked",qty=1,minute=4), minute=5), "rejected")
         self.assertEqual(len(self.snapshot()["ledger"]), 1)
 
+
+    def test_basket_sector_limits_and_portfolio_stresses(self):
+        from desk import workflow
+        run = storage.create(self.workspace, "fixture")
+        run.update(fixture_basket=True,fixture_corporate_actions=True)
+        workflow.execute(self.workspace, run)
+        view = paper.snapshot(self.workspace, run["id"])
+        orders = {order["symbol"]: order for order in view["orders"]}
+        refused = orders["FIX-IT-C"]
+        self.assertTrue(refused["checks"]["position_cap"])
+        self.assertFalse(refused["checks"]["sector_cap"])
+        self.assertFalse(refused["checks"]["stress_budget"])
+        self.assertEqual(refused["status"], "rejected")
+        self.assertEqual({entry["symbol"] for entry in view["ledger"]}, {"INFY", "FIX-IT-B", "FIX-BANK"})
+        tech = view["sector_value_inr"]["Technology"]
+        banks = view["sector_value_inr"]["Financials"]
+        self.assertAlmostEqual(view["nav_inr"], view["cash_inr"] + tech + banks)
+        self.assertAlmostEqual(view["stress_loss_inr"]["Technology decline"], tech * .25)
+        self.assertAlmostEqual(view["stress_loss_inr"]["Financials decline"], banks * .25)
+        self.assertAlmostEqual(view["stress_loss_inr"]["Demand slowdown"], tech * .2 + banks * .1)
+        self.assertAlmostEqual(view["stress_loss_inr"]["Company gap"], 80_000 * .4)
+        self.assertEqual(orders["FIX-BANK"]["status"], "filled")
+        storage.migrate()
+        self.assertEqual(paper.snapshot(self.workspace, run["id"]), view)
+
+    def test_basket_rechecks_other_instruments_and_order_identity(self):
+        self.assertEqual(self.fill(self.order("buy")), "filled")
+
+        def bank_order(key, minute):
+            return paper.propose(self.account,key,"buy",10,100_000,100_000,tick(minute),tick(59),symbol="FIX-BANK")
+
+        first = bank_order("bank",2)
+        with self.assertRaisesRegex(ValueError,"proposal_conflict"):
+            self.order("bank",qty=10,minute=2)
+        with self.assertRaisesRegex(ValueError,"observation_instrument_mismatch"):
+            self.fill(first)
+        self.assertEqual(paper.fill(first,100_000,100_000,tick(6),tick(6),tick(0),tick(59),symbol="FIX-BANK"),"pending")
+        self.event("fresh-infy","mark",6,price=100_000,received=tick(6))
+        self.assertEqual(paper.fill(first,100_000,100_000,tick(6),tick(6),tick(0),tick(59),symbol="FIX-BANK"),"filled")
+        second = bank_order("another",7)
+        self.event("large-infy-drift","mark",7,price=200_000,received=tick(7))
+        self.assertEqual(paper.fill(second,100_000,100_000,tick(8),tick(8),tick(0),tick(59),symbol="FIX-BANK"),"rejected")
+        unchanged = self.snapshot()
+        self.assertEqual(len(unchanged["ledger"]),2)
+        bank = next(p for p in unchanged["positions"] if p["symbol"] == "FIX-BANK")
+        split = self.event("bank-split","split",9,numerator=2,denominator=1,symbol="FIX-BANK")
+        self.assertEqual(split["symbol"],"FIX-BANK")
+        self.assertEqual(split["basis_paise"],round(bank["cost_basis_inr"] * 100))
+        self.assertEqual(self.snapshot()["nav_inr"],unchanged["nav_inr"])
+        with self.assertRaisesRegex(ValueError,"event_conflict"):
+            self.event("bank-split","split",9,numerator=2,denominator=1)
+        stale = bank_order("late",15)
+        self.assertEqual(next(o["checks"]["portfolio_marks_fresh"] for o in self.snapshot()["orders"] if o["id"] == stale), False)

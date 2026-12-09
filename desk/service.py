@@ -28,19 +28,8 @@ def worker(workspace, run):
         storage.save(run, "degraded" if run.get("items") else "failed", "failed", run["error"])
 
 
-def start(workspace, mode, parent=None, challenge=None):
-    if not slots.acquire(blocking=False):
-        raise ValueError("capacity_reached")
+def supervise(workspace, run, process):
     try:
-        run = storage.create(workspace, mode, parent, challenge)
-        process = multiprocessing.get_context("spawn").Process(target=worker, args=(workspace, run))
-        with lock:
-            try:
-                process.start()
-            except (OSError, RuntimeError):
-                storage.save(run, "failed", "worker_start_failed")
-                raise
-            workers[run["id"]] = process
         process.join(180)
         if process.is_alive():
             process.kill()
@@ -48,12 +37,41 @@ def start(workspace, mode, parent=None, challenge=None):
             storage.save(storage.get(workspace, run["id"]), "timed_out", "deadline")
         elif process.exitcode:
             storage.save(storage.get(workspace, run["id"]), "failed", "worker_exit")
-        return storage.get(workspace, run["id"])
     finally:
         with lock:
-            if 'run' in locals():
-                workers.pop(run["id"], None)
+            workers.pop(run["id"], None)
+        process.close()
         slots.release()
+
+
+def start(workspace, mode, parent=None, challenge=None, *, background=False):
+    if not slots.acquire(blocking=False):
+        raise ValueError("capacity_reached")
+    try:
+        run = storage.create(workspace, mode, parent, challenge)
+        process = multiprocessing.get_context("spawn").Process(target=worker, args=(workspace, run))
+        with lock:
+            process.start()
+            workers[run["id"]] = process
+        if background:
+            threading.Thread(target=supervise, args=(workspace, run, process), daemon=True).start()
+    except Exception:
+        try:
+            if "run" in locals():
+                with lock:
+                    started = workers.pop(run["id"], None)
+                if started:
+                    started.kill()
+                    started.join()
+                    started.close()
+                storage.save(run, "failed", "worker_start_failed")
+        finally:
+            slots.release()
+        raise
+    if background:
+        return dict(run, status="queued")
+    supervise(workspace, run, process)
+    return storage.get(workspace, run["id"])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -132,8 +150,9 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError("object_required")
+            background = self.headers.get("Prefer", "").lower() == "respond-async"
             if path == "/api/runs" and body.get("mode") in ("fixture","live"):
-                return self.respond(201, start(self.workspace, body["mode"]))
+                return self.respond(202 if background else 201, start(self.workspace, body["mode"], background=background))
             if match and match[2]:
                 base = storage.get(self.workspace, match[1])
                 if match[2] == "cancel":
@@ -149,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
                 if c["kind"] == "remove" and not any(i["id"] == c["text"] for i in base["items"]):
                     raise ValueError("unknown_evidence_id")
                 mode = "hypothetical" if c["kind"] == "hypothetical" or base.get("scenario") else "replay"
-                return self.respond(201, start(self.workspace, mode, base["id"], c))
+                return self.respond(202 if background else 201, start(self.workspace, mode, base["id"], c, background=background))
         self.respond(404, {"error":"not_found"})
 
     def handle_method(self, post):
