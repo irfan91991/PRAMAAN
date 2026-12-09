@@ -6,10 +6,15 @@ const state = {
   parent: null,
   portfolio: null,
   runs: [],
+  instruments: [{ symbol: "INFY", name: "Infosys", sector: "Information technology" }],
+  selectedSymbol: "INFY",
   busy: true,
   page: "research",
   pendingEvidence: null,
 };
+const companyFor = (symbol) =>
+  state.instruments.find((row) => row.symbol === (symbol || "INFY")) ||
+  { symbol, name: symbol };
 const fmtTime = (value) => {
   if (!value) return "Time unavailable";
   const date = new Date(value);
@@ -156,6 +161,7 @@ async function loadRun(run) {
     noticeText("");
   }
   state.run = run;
+  state.selectedSymbol = run.symbol || "INFY";
   state.parent = null;
   state.portfolio = null;
   state.forecasts = await request("/api/forecasts?event=" + encodeURIComponent(run.result?.forecast?.event_id || ""));
@@ -171,7 +177,7 @@ function startRun(mode) {
       (mode === "live" ? "live sources" : "the fixture snapshot") +
       " and running the desk…",
     async () => {
-      await loadRun(await request("/api/runs", { mode }, true));
+      await loadRun(await request("/api/runs", { mode, symbol: mode === "fixture" ? "INFY" : state.selectedSymbol }, true));
       location.hash = "research";
     },
   );
@@ -323,7 +329,7 @@ function historySelect() {
     const op = el(
       "option",
       "",
-      label(r.mode) + " · " + fmtTime(r.created_at) + " · " + r.id.slice(0, 8),
+      (r.symbol || "INFY") + " · " + label(r.mode) + " · " + fmtTime(r.created_at),
     );
     op.value = r.id;
     sel.append(op);
@@ -338,15 +344,38 @@ function historySelect() {
 }
 function research() {
   const r = state.run;
+  const company = companyFor(r?.symbol || state.selectedSymbol);
+  const selectCompany = el("select");
+  selectCompany.setAttribute("aria-label", "Company to research");
+  const groups = new Map();
+  for (const instrument of state.instruments) {
+    const source = instrument.coverage?.[0];
+    const option = el("option", "", instrument.name + " · " + instrument.symbol +
+      (source ? " · " + source : ""));
+    option.value = instrument.symbol;
+    const sector = instrument.sector || "Companies";
+    if (!groups.has(sector)) {
+      const group = el("optgroup");
+      group.label = sector;
+      groups.set(sector, group);
+      selectCompany.append(group);
+    }
+    groups.get(sector).append(option);
+  }
+  selectCompany.value = state.selectedSymbol;
+  selectCompany.disabled = state.busy;
+  selectCompany.onchange = () => { state.selectedSymbol = selectCompany.value; };
   const head = heading(
-    "Company research  /  NSE · INFY",
-    "Infosys",
+    "NSE · " + company.symbol + (company.sector ? " · " + company.sector : ""),
+    company.name,
     runMeta(),
     el(
       "div",
       "actions",
+      el("label", "company-select", el("span", "small",
+        state.instruments.length + (state.instruments.length === 1 ? " listed company" : " listed companies")), selectCompany),
       historySelect(),
-      button("Run fixture", () => startRun("fixture")),
+      button("Run Infosys fixture", () => startRun("fixture")),
       button("Refresh live research", () => startRun("live"), true),
     ),
   );
@@ -381,7 +410,7 @@ function research() {
     el("div", "prob", prob),
     p("Chance of outperforming the NIFTY 50"),
     Number.isFinite(f.p_outperform)
-      ? small("This estimates how often Infosys would finish ahead of the index across the modeled outcomes. Both prices could fall.")
+      ? small("This estimates how often " + company.name + " would finish ahead of the index across the modeled outcomes. Both prices could fall.")
       : null,
     track,
     small(f.reason || "The forecast is unavailable."),
@@ -609,6 +638,8 @@ function ledgerTable(title, columns, rows, fallback) {
 }
 function portfolio() {
   const a = state.portfolio;
+  const company = companyFor(state.run?.symbol);
+  const researchOnly = state.run?.mode === "live" && company.symbol !== "INFY";
   const head = heading(
     "Paper account",
     "Paper portfolio",
@@ -620,8 +651,10 @@ function portfolio() {
           ? "Isolated fixture account"
           : state.run?.parent_id
             ? "Comparison proposal only"
+            : researchOnly
+              ? company.symbol + " · Research only"
             : "Live paper account",
-        state.run?.mode !== "live",
+        state.run?.mode !== "live" || researchOnly,
       ),
       "Virtual holdings and order history",
     ),
@@ -651,6 +684,9 @@ function portfolio() {
         viewLink("Inspect the change report", "challenge"),
       ),
     ];
+  if (researchOnly)
+    return [head, panel(p("Live paper execution is scoped to INFY. " + company.name + " is available for research and evidence challenges."),
+      viewLink("Open company research", "research"))];
   const orders = arr(a.orders),
     positions = arr(a.positions);
   const list = (records, fallback) =>
@@ -704,8 +740,14 @@ function portfolio() {
       "No paper orders recorded.",
     ),
     orders.map((order) =>
-      audit("Order checks · " + order.id, valueNode({checks: order.checks,
-        approval_policy: order.approval_policy, execution_policy: order.execution_policy})),
+      audit("Order checks · " + order.id, valueNode({
+        approval_policy: order.approval_policy,
+        ...(order.approval_checks ? { approval_checks: order.approval_checks } : {}),
+        ...(order.approval_risk_inputs ? { approval_risk_inputs: order.approval_risk_inputs } : {}),
+        execution_policy: order.execution_policy,
+        ...(order.execution_risk_inputs ? { execution_risk_inputs: order.execution_risk_inputs } : {}),
+        checks: order.checks,
+      })),
     ),
     arr(a.events).length ? audit("Account events", valueNode(a.events)) : null,
     a.ledger
@@ -990,7 +1032,8 @@ function render() {
     if (a.hash === "#" + state.page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  const titles = {research: "Infosys research", challenge: "Challenge this thesis", portfolio: "Paper portfolio"};
+  const titles = {research: companyFor(state.run?.symbol || state.selectedSymbol).name + " research",
+    challenge: "Challenge this thesis", portfolio: "Paper portfolio"};
   document.title = titles[state.page] + " · PRAMAAN";
   screen.replaceChildren(
     ...{ research, challenge, portfolio }
@@ -1001,7 +1044,7 @@ function render() {
 }
 async function fetchPortfolio() {
   const query =
-    state.run && state.run.mode !== "live"
+    state.run && (state.run.mode !== "live" || (state.run.symbol || "INFY") !== "INFY")
       ? "?run_id=" + encodeURIComponent(state.run.id)
       : "";
   state.portfolio = await request("/api/portfolio" + query);
@@ -1027,6 +1070,7 @@ async function init() {
   try {
     const status = await request("/api/status");
     state.runs = arr(status.runs);
+    if (arr(status.instruments).length) state.instruments = status.instruments;
     const id = sessionStorage.getItem("pramaan.run");
     if (id) {
       try {

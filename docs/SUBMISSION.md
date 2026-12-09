@@ -2,7 +2,7 @@
 
 ## Project description
 
-PRAMAAN is an educational research desk for Infosys. A reader can inspect cited financial observations, follow three analysts' arguments and their synthesis, and challenge a saved thesis. The desk shows how a supported amendment, an issuer withdrawal, an explicit scenario and an unsupported claim affect its research. An isolated fixture demonstrates the forecast calculation, position limits, paper fill and ledger. The current live data path withholds a price forecast when reference inputs are unavailable.
+PRAMAAN is an educational research desk covering 14 NSE-listed companies across 11 sectors. A reader can inspect cited financial observations, follow three analysts' arguments and their synthesis, and challenge a saved thesis. The desk shows how a supported amendment, an issuer withdrawal, an explicit scenario and an unsupported claim affect its research. An isolated fixture demonstrates the forecast calculation, position limits, paper fill and ledger. The current live data path withholds a price forecast when reference inputs are unavailable.
 
 The application uses Python, a browser interface, SQLite for local persistence, and Gemini for the live debate. The fixture model is deterministic. OpenAI Codex assisted with development. Details of the filing archive, GOV.UK source, derived vocabulary counts, model and paper conventions accompany the application. [Source register](SOURCES.md) · [Paper accounting](PAPER.md) · [Verification record](VALIDATION.md)
 

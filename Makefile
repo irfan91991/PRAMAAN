@@ -24,4 +24,4 @@ evaluate:
 	$(PYTHON) -m scripts.evaluate
 build:
 	mkdir -p dist
-	tar --exclude=__pycache__ --exclude='*.pyc' -czf dist/pramaan.tar.gz desk research sources fixtures migrations ui scripts tests docs Makefile README.md PROJECT_MASTER.md .gitignore .env.example requirements-pdf.txt requirements-postgres.txt Dockerfile .dockerignore render.yaml
+	tar --exclude=__pycache__ --exclude='*.pyc' --exclude=node_modules --exclude=.DS_Store -czf dist/pramaan.tar.gz desk research sources fixtures migrations ui scripts tests docs Makefile README.md PROJECT_MASTER.md .gitignore .env.example requirements-pdf.txt requirements-postgres.txt Dockerfile .dockerignore render.yaml

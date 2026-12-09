@@ -1,4 +1,14 @@
-# Verification record, 9 December 2026
+# Verification record
+
+## Multi-company verification · 10 December 2026
+
+The normal HTTP research path returned financial evidence for all 14 companies across 11 sectors. The source sweep returned 63 financial observations and 32 reproducible calculations, and peer-company challenge branches preserved their issuer. The full local suite passed 83 Python tests, JavaScript syntax, 62 authored comparisons and the DOM accessibility suite. The Docker image includes the reviewed archive fallback and instrument migrations. [Coverage and verification](COMPANY_COVERAGE.md)
+
+## Earlier execution verification · 10 December 2026
+
+The master audit records component coverage, evidence and open gates. All 76 Python tests and JavaScript syntax passed. The 62 authored comparisons and 15 preregistered HTTP cases passed. The 13 paper-delivery cases passed against both SQLite and PostgreSQL using controlled observations. Chromium completed the local live refresh, held the forecast on absent licensed market data, and verified the fixture, evidence challenge and PDF paths. No prospective accuracy estimate is available. [Master audit](MASTER_AUDIT.md) · [Preregistered evaluation](HOLDOUT.md)
+
+## Historical verification · 9 December 2026
 
 | Check | Observed result |
 |---|---|

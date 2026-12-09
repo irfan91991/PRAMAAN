@@ -165,13 +165,13 @@ class ResearchTests(unittest.TestCase):
         self.assertLess(base["expected_maturity"], revised["expected_maturity"])
 
     def test_incompatible_financial_context(self):
-        from research.engine import revenue_change
+        from research.engine import annual_change
         for key, value in (("symbol", "OTHER"), ("basis", "standalone"), ("unit", "INR lakh"), ("currency", "USD"),
                            ("period_start", "2026-04-01"), ("value", "NaN")):
             rows = inputs()
             rows[-1][key] = value
             with self.subTest(field=key):
-                self.assertIsNone(revenue_change(rows))
+                self.assertIsNone(annual_change(rows, "revenue"))
 
     def test_gemini_and_openai_request_contracts(self):
         import json

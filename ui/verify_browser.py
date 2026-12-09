@@ -154,7 +154,7 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
 
     def select_baseline():
         click('nav [href="#research"]')
-        browser.script("const s=document.querySelector('.actions select'); s.value=arguments[0]; s.dispatchEvent(new Event('change'))", baseline)
+        browser.script("const s=document.querySelector('[aria-label=\"Open a saved run\"]'); s.value=arguments[0]; s.dispatchEvent(new Event('change'))", baseline)
         browser.wait("document.querySelector('.meta .tag')?.textContent === 'fixture' && !document.querySelector('.actions button').disabled")
         browser.script("scrollTo({top:0,behavior:'instant'})")
 

@@ -68,7 +68,7 @@ def session(cookie, create_new=True):
         return key
 
 
-def create(workspace, mode, parent_id=None, challenge=None):
+def create(workspace, mode, parent_id=None, challenge=None, *, symbol="INFY"):
     run = dict(id=secrets.token_hex(16), mode=mode, parent_id=parent_id, challenge=challenge,
                created_at=now(), items=[], result={})
     with database() as db:
@@ -80,8 +80,15 @@ def create(workspace, mode, parent_id=None, challenge=None):
             raise ValueError("capacity_reached")
         if count >= 100:
             raise ValueError("daily_run_limit")
-        db.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,?,?)",
-                   (run["id"], workspace, parent_id, mode, "queued", run["created_at"], now(), json.dumps(run)))
+        if parent_id:
+            parent = db.execute("SELECT symbol FROM runs WHERE id=? AND workspace=?", (parent_id, workspace)).fetchone()
+            if parent is None:
+                raise KeyError("run_not_found")
+            symbol = parent["symbol"]
+        run["symbol"] = symbol
+        db.execute("INSERT INTO runs(id,workspace,parent_id,mode,status,created_at,updated_at,payload,symbol) "
+                   "VALUES(?,?,?,?,?,?,?,?,?)",
+                   (run["id"], workspace, parent_id, mode, "queued", run["created_at"], now(), json.dumps(run), symbol))
     return run
 
 
@@ -125,10 +132,11 @@ def scope_branch_forecast(run):
 
 def get(workspace, run_id):
     with database() as db:
-        row = db.execute("SELECT payload,status FROM runs WHERE workspace=? AND id=?", (workspace, run_id)).fetchone()
+        row = db.execute("SELECT payload,status,symbol FROM runs WHERE workspace=? AND id=?", (workspace, run_id)).fetchone()
         if row is None:
             raise KeyError("run_not_found")
         run = json.loads(row["payload"])
+        run["symbol"] = row["symbol"]
         scope_branch_forecast(run)
         run["status"] = row["status"]
         run["stages"] = [dict(r) for r in db.execute("SELECT stage,time,details FROM stages WHERE run_id=? ORDER BY rowid", (run_id,))]
@@ -137,7 +145,8 @@ def get(workspace, run_id):
 
 def history(workspace):
     with database() as db:
-        return [dict(r) for r in db.execute("SELECT id,mode,status,created_at FROM runs WHERE workspace=? ORDER BY created_at DESC LIMIT 25", (workspace,))]
+        return [dict(r) for r in db.execute("SELECT id,mode,status,created_at,symbol FROM runs "
+                                           "WHERE workspace=? ORDER BY created_at DESC LIMIT 25", (workspace,))]
 
 
 def portfolio(workspace):

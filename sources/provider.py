@@ -14,13 +14,14 @@ import subprocess
 import sys
 import time
 from urllib.parse import urlencode, urlsplit
+from . import company_filings
 from .market import collect_reference, MarketUnavailable
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 REVENUE_TAG = "RevenueFromContractsWithCustomers"
 SEC = f"https://data.sec.gov/api/xbrl/companyconcept/CIK0001067491/ifrs-full/{REVENUE_TAG}.json"
-ARCHIVE_DATASET = "CyberMax-tools/figurewell-sec-xbrl-financials"
-ARCHIVE_REVISION = "63433fec044d25fa9e96654882441ed647f36177"
+ARCHIVE_DATASET = company_filings.ARCHIVE_DATASET
+ARCHIVE_REVISION = company_filings.ARCHIVE_REVISION
 ARCHIVE_OFFSET = 2093071
 ANNUAL_ACCESSION = "0001193125-26-270520"
 
@@ -40,7 +41,7 @@ ANNUAL_METRICS = {
     "current_assets": (2092822, "CurrentAssets", "Total current assets", "Consolidated Balance Sheet", "filing", 0),
     "current_liabilities": (2092834, "CurrentLiabilities", "Total current liabilities", "Consolidated Balance Sheet", "filing", 0),
 }
-ARCHIVE_URLS = frozenset(_archive_url(spec[0]) for spec in ANNUAL_METRICS.values())
+ARCHIVE_URLS = company_filings.ARCHIVE_URLS | frozenset(_archive_url(spec[0]) for spec in ANNUAL_METRICS.values())
 ANNUAL_REPORT = "https://www.sec.gov/Archives/edgar/data/1067491/000119312526270520/infy-20260331.htm"
 GOV = "https://www.gov.uk"
 LICENSE = "Contains public sector information licensed under the Open Government Licence v3.0."
@@ -67,7 +68,8 @@ def digest(value):
 def _read(url):
     """Internal GET only. Connect to the vetted address with original hostname for TLS."""
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or (parsed.netloc not in {"www.gov.uk", "data.sec.gov"} and url not in ARCHIVE_URLS):
+    pdf = url == company_filings.MINISTRY_REPORT
+    if parsed.scheme != "https" or (parsed.netloc not in {"www.gov.uk", "data.sec.gov"} and url not in ARCHIVE_URLS and not pdf):
         raise SourceUnavailable("Unapproved provider endpoint")
     deadline = time.monotonic() + 7
     results = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
@@ -81,13 +83,16 @@ def _read(url):
             connection.sock = ssl.create_default_context().wrap_socket(tcp, server_hostname=host)
             connection.request("GET", parsed.path + ("?" + parsed.query if parsed.query else ""),
                 headers={"User-Agent": "PRAMAAN/0.1 (https://github.com/kayden-vs/PRAMAAN)",
-                         "Accept": "application/json", "Accept-Encoding": "identity"})
+                         "Accept": "application/pdf" if pdf else "application/json", "Accept-Encoding": "identity"})
             response = connection.getresponse()
+            if url in company_filings.ARCHIVE_URLS and (response.status in {408,429} or 500 <= response.status < 600):
+                raise OSError(f"{host} HTTP {response.status}")
             if response.status != 200:
                 raise SourceUnavailable(f"{host} HTTP {response.status}")
             if url in ARCHIVE_URLS and response.headers.get("x-revision") != ARCHIVE_REVISION:
                 raise SourceUnavailable("Annual filing archive revision changed; review the source locator")
-            if response.headers.get_content_type() != "application/json" or response.headers.get("Content-Encoding", "identity") != "identity":
+            if (response.headers.get_content_type() != ("application/pdf" if pdf else "application/json") or
+                    response.headers.get("Content-Encoding", "identity") != "identity"):
                 raise SourceUnavailable(f"{host} unsupported response format")
             chunks = bytearray()
             while len(chunks) <= LIMIT:
@@ -202,11 +207,21 @@ def _archived_financials():
         return [row for pair in pairs for row in pair]
 
 
-def _news_page(path):
+NEWS_ALIASES = {
+    "DRREDDY": ("Dr Reddy’s", "Dr Reddy's", "Dr. Reddy’s", "Dr. Reddy's"),
+    "IOC": ("Indian Oil Corporation", "IndianOil"),
+    "RELIANCE": ("Reliance Industries",),
+    "BEL": ("Bharat Electronics",),
+}
+
+
+def _news_page(path, symbol="INFY"):
     if not NEWS_PATH.fullmatch(path):
         return []
     raw = _read(GOV + "/api/content" + path)
-    proc = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("_extract.py"))],
+    company = company_filings.COMPANIES[symbol]
+    aliases = NEWS_ALIASES.get(symbol, (company["name"],))
+    proc = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("_extract.py")), *aliases],
         input=raw, capture_output=True, env={}, timeout=4, cwd="/")
     if proc.returncode:
         raise SourceUnavailable("Incomplete GOV.UK body extraction")
@@ -218,7 +233,10 @@ def _news_page(path):
         return []
     rows = []
     for ordinal, passage in page["passages"]:
-        rows.append(dict(id="govuk-"+digest(path+"|"+passage), kind="news", url=GOV+path,
+        # Older Infosys snapshots keep their existing stable record identity.
+        news_key = path+"|"+passage if symbol=="INFY" else symbol+"|"+path+"|"+passage
+        rows.append(dict(id="govuk-"+digest(news_key), kind="news", url=GOV+path,
+            symbol=symbol, isin=company["isin"], entity_id=company["isin"],
             title=page["title"], text=passage, locator=f"details.body · visible paragraph/list item {ordinal}",
             observed_at=stamp(updated), published_at=stamp(published), retrieved_at=stamp(now()),
             fixture=False, shareable_with_model=True, source_sha256=hashlib.sha256(raw).hexdigest(),
@@ -228,8 +246,9 @@ def _news_page(path):
     return rows
 
 
-def _news():
-    query = urlencode([("q","Infosys"),("count","6"),("filter_format","press_release"),("filter_format","news_story"),
+def _news(symbol="INFY"):
+    company = company_filings.COMPANIES[symbol]
+    query = urlencode([("q",company["name"]),("count","6"),("filter_format","press_release"),("filter_format","news_story"),
         ("order","-public_timestamp"),("fields","link,public_timestamp")])
     results = json.loads(_read(GOV + "/api/search.json?" + query))["results"]
     rows = []
@@ -238,24 +257,29 @@ def _news():
         path = item["link"]
         if path not in seen and datetime.fromisoformat(item["public_timestamp"]) >= now()-timedelta(days=30):
             seen.add(path)
-            rows.extend(_news_page(path))
+            rows.extend(_news_page(path, symbol))
     if not rows:
-        raise SourceUnavailable("No qualifying GOV.UK Infosys coverage in 30 days")
+        raise SourceUnavailable(f"No qualifying GOV.UK {company['name']} coverage in 30 days")
     return rows + [_tone(rows)]
 
 
-def refresh_news_url(url):
+def refresh_news_url(url, symbol="INFY"):
     """Independently re-read the approved page. Absence or outage cannot establish withdrawal."""
     try:
         link = urlsplit(url)
         if link.scheme != "https" or link.netloc != "www.gov.uk" or link.query or link.fragment or not NEWS_PATH.fullmatch(link.path):
             return None
-        return _news_page(link.path) or None
+        return _news_page(link.path, symbol) or None
     except (OSError, ValueError, KeyError, TypeError, HTTPException, subprocess.SubprocessError):
         return None
 
 
 def _tone(rows):
+    symbols = {r.get("symbol", "INFY") for r in rows}
+    if len(symbols) != 1:
+        raise SourceUnavailable("Sentiment requires a single issuer's corpus")
+    symbol, = symbols
+    company = company_filings.COMPANIES[symbol]
     positives = {"improved","growth","gains","recovery","optimistic"}
     negatives = {"delays","decline","loss","losses","slowdown","pessimistic"}
     tokens = re.findall(r"[a-z]+", " ".join(row["text"] for row in rows).lower())
@@ -265,18 +289,38 @@ def _tone(rows):
     ids = ",".join(sorted(row["id"] for row in rows))
     articles = len({row["url"] for row in rows})
     return dict(id="tone-"+digest("lexicon-v1|"+ids), title="GOV.UK bulletin vocabulary", kind="sentiment",
-        text=f"{status}. {pos} positive and {neg} negative words across {articles} unique GOV.UK bulletin(s) mentioning Infosys in the last 30 days.",
+        symbol=symbol, isin=company["isin"], entity_id=company["isin"],
+        text=f"{status}. {pos} positive and {neg} negative words across {articles} unique GOV.UK bulletin(s) mentioning {company['name']} in the last 30 days.",
         fixture=False, shareable_with_model=True, url=rows[0]["url"], locator="Derived from retained article passages.",
         observed_at=max(row["observed_at"] for row in rows), source_ids=ids, retrieved_at=stamp(now()),
         positive_words=",".join(sorted(positives)), negative_words=",".join(sorted(negatives)), method="lexicon-v1",
         window_days="30", attribution=LICENSE)
 
 
-def collect_detailed(mode):
+def collect_detailed(mode, symbol="INFY"):
+    if symbol not in company_filings.COMPANIES:
+        raise ValueError("Unsupported company")
+    if mode == "fixture" and symbol != "INFY":
+        raise ValueError("The synthetic fixture is only available for Infosys")
     if mode == "fixture":
         return _fixtures("infosys.json"), []
     if mode != "live":
         raise ValueError("Expected live or fixture mode")
+    if symbol != "INFY":
+        gaps = ["Authorized stock, benchmark and calendar reference inputs are unavailable for this issuer."]
+        rows = []
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [(f"{symbol} financial report", pool.submit(company_filings.collect, symbol, _read)),
+                    ("GOV.UK news and sentiment", pool.submit(_news, symbol))]
+            for label, job in jobs:
+                try:
+                    rows.extend(job.result())
+                except (OSError, ValueError, TypeError, KeyError, ArithmeticError, HTTPException, subprocess.SubprocessError) as exc:
+                    gaps.append(f"{label} unavailable: {str(exc)[:150]}")
+        fallback = sorted({r["refresh_issue"] or "I/O failure" for r in rows if "refresh_issue" in r})
+        if fallback:
+            gaps.append("Previously retrieved CC0 annual observations used after archive refresh failure: " + ", ".join(fallback))
+        return rows, gaps
     items, errors = [], []
     with ThreadPoolExecutor(max_workers=2) as pool:
         requests = {name: pool.submit(call) for name, call in [("SEC filings", _filings), ("GOV.UK news", _news)]}
@@ -304,21 +348,30 @@ def collect_detailed(mode):
     return items, errors
 
 
-def collect(mode):
-    items, errors = collect_detailed(mode)
+def collect(mode, symbol="INFY"):
+    items, errors = collect_detailed(mode, symbol)
     if not items:
         raise SourceUnavailable(" | ".join(errors))
     return items
 
 
-def verify_delta(kind, text, base_items, origin_mode):
+def verify_delta(kind, text, base_items, origin_mode, symbol="INFY"):
     if kind not in {"evidence","url"} or not isinstance(text,str) or not 1 <= len(text) <= 16000:
         return []
     submitted = " ".join(text.split())
+    if symbol not in company_filings.COMPANIES or (symbol != "INFY" and origin_mode == "fixture"):
+        return []
     if origin_mode == "fixture":
         candidates = _fixtures("infosys-amendments.json") + _fixtures("infosys-retractions.json")
     elif origin_mode == "live":
-        if kind == "url":
+        if symbol != "INFY":
+            if kind == "url" and submitted == company_filings.COMPANIES[symbol]["filing_url"]:
+                candidates = company_filings.collect(symbol, _read)
+            elif kind == "url":
+                candidates = refresh_news_url(submitted, symbol) or []
+            else:
+                candidates, _ = collect_detailed("live", symbol)
+        elif kind == "url":
             if submitted == ANNUAL_REPORT:
                 candidates = _archived_filings()
             else:
@@ -332,7 +385,7 @@ def verify_delta(kind, text, base_items, origin_mode):
         ((kind == "url" and submitted == r["url"]) or (kind == "evidence" and submitted == " ".join(r["text"].split())))]
 
 
-def verify_pdf_pages(pages, base_items, origin_mode):
+def verify_pdf_pages(pages, base_items, origin_mode, symbol="INFY"):
     # Only the independently retrieved record enters research. Page text is a search hint.
     texts = set()
     for page in pages[:3]:
@@ -343,10 +396,12 @@ def verify_pdf_pages(pages, base_items, origin_mode):
         texts.update(" ".join(line.split()) for line in excerpt.splitlines() if line.strip())
     if not texts:
         return []
+    if symbol not in company_filings.COMPANIES or (symbol != "INFY" and origin_mode == "fixture"):
+        return []
     if origin_mode == "fixture":
         candidates = _fixtures("infosys-amendments.json") + _fixtures("infosys-retractions.json")
     elif origin_mode == "live":
-        candidates, _ = collect_detailed("live")
+        candidates, _ = collect_detailed("live", symbol) if symbol != "INFY" else collect_detailed("live")
     else:
         return []
     existing = {row["id"] for row in base_items}

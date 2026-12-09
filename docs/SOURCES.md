@@ -74,3 +74,33 @@ The live collector retrieved the following additional audited figures from the r
 | Total current liabilities | 5,012 | 5,516 | Consolidated balance sheet | 2092834 / 2092835 |
 
 Cash flow and net profit cover the twelve months ending 31 March of the indicated year. Current assets and liabilities are balances at the close of that date. The collector validates the IFRS tag, period type, period end, currency, accession and distribution revision before admitting these figures. It loads these comparative pairs when revenue from the same accession is present. A failure in the supplemental retrieval preserves the existing revenue and records the coverage gap.
+
+## Multi-company financial evidence
+
+The 10 December 2026 catalog links listed operating entities by NSE symbol and ISIN. For SEC filers the desk also checks CIK, US ticker and the filing accession. Sector labels describe the desk's coverage. The listing check uses identifiers only. [NSE listed-equity identifiers](https://archives.nseindia.com/content/equities/EQUITY_L.csv)
+
+| NSE symbol | Reviewed reporting scope | Exact-period figures independently matched to the filing (INR millions, FY2025 → FY2026) |
+|---|---|---|
+| WIPRO | Consolidated IFRS fiscal years ending 31 March | Revenue 890,884 → 926,240. Net profit 132,180 → 132,655. Operating cash flow 169,426 → 149,316. [Wipro Form 20-F](https://www.sec.gov/Archives/edgar/data/1123799/000119312526253514/wit-20260331.htm) |
+| DRREDDY | Consolidated IFRS fiscal years ending 31 March | Revenue 325,535 → 335,933. Net profit 57,245 → 42,466. Operating cash flow 46,428 → 56,755. PDF pages 115 and 121 in the issuer copy. [Issuer Form 20-F](https://www.drreddys.com/cms/sites/default/files/2026-05/Form_20F_March_2026.pdf) |
+| HDFCBANK | Consolidated US GAAP as filed on Form 20-F | Net interest revenue 1,404,485.6 → 1,499,769.5. Total assets at each year end 48,187,671.1 → 52,621,193.2. The bank's interest measure and point-in-time assets have distinct metric identifiers. [HDFC Bank Form 20-F](https://www.sec.gov/Archives/edgar/data/1144967/000119312526322004/d88195d20f.htm) |
+
+The application retrieved all 16 comparative observations for these three companies in a runtime check. The archive reader pins the reviewed distribution revision and checks its exact pair of rows, year, period type, CIK, ADR ticker, accession, accounting taxonomy, tag, currency and annual filing type. Values are normalized to INR. Rows remain linked to their original statements and archive locators. Each report preserves a conservative availability timestamp and its actual retrieval time. [Figurewell CC0 SEC archive](https://huggingface.co/datasets/CyberMax-tools/figurewell-sec-xbrl-financials)
+
+Five additional issuers have historical financial coverage from the Ministry of Heavy Industries' written reply to Lok Sabha question 2941 on 10 March 2026. Annexure I reports net profit in INR lakh for the individual named public enterprises for FY2023, FY2024 and FY2025. Separate subsidiaries can have their own rows, and consolidation is unspecified for this series. The desk displays the source as a government survey and preserves this accounting limitation. The Ministry permits reproduction with attribution and accurate context, except separately identified third-party material. [Official answer and Annexure I](https://www.heavyindustries.gov.in/sites/default/files/2026-03/lsauq_2941.pdf) · [Ministry reproduction policy](https://www.heavyindustries.gov.in/copyright-policy)
+
+| Symbol | Named enterprise | Source locator (PDF page, serial number) |
+|---|---|---|
+| COALINDIA | Coal India Ltd. | 2, 4 |
+| SAIL | Steel Authority of India Ltd. | 2, 22 |
+| IOC | Indian Oil Corporation Ltd. | 2, 26 |
+| NTPC | NTPC Ltd. | 3, 66 |
+| BEL | Bharat Electronics Ltd. | 6, 215 |
+
+The runtime downloaded the government report and verified its SHA-256 against the independently checked document, `14187e50823df3e87694bf294464c9cb46453e147092757db3c238d748dc4c82`, before admitting any transcribed values. A changed report requires a new row review. All 15 survey values were available in the 10 December run. More recent earnings and group-wide accounting for these five companies require separate sources.
+
+The five direct issuer disclosure profiles (TCS, RELIANCE, MARUTI, HINDUNILVR and SUNPHARMA) return dated, pinned published observations. Each links the corresponding original disclosure, exact reporting basis, scale and statement locator, including the continuing-operations and restatement notes where applicable. Their retrieval mode distinguishes these observations from financial figures independently downloaded on each run. Full filing contents are excluded from the profiles. [Issuer profile definitions](../sources/issuer_disclosures.py)
+
+The 30-day GOV.UK press-release search is scoped by issuer name. Only independently fetched passages that mention the selected company enter its sentiment corpus. In the 14-company collector check on 10 December only Infosys had qualifying GOV.UK coverage. One concurrent Infosys retrieval also timed out on supplemental annual data while retaining the revenue comparison. These observations are separate from operator-supplied market observations, the deterministic Infosys-only fixture, model executions and forecast availability.
+
+An upstream timeout or temporary HTTP response (408, 429 or 5xx) during a WIPRO, DRREDDY or HDFCBANK archive read can use a pinned copy of the original CC0 pair. The fallback was populated from the 16 actual responses' filing observations retrieved at 19:08 UTC on 9 December. It retains their raw row, original response hash, original retrieval time, accession and dataset revision. The evidence view discloses the failed refresh and snapshot, and the source issues record the failure. The desk validates the packaged snapshot hash and all issuer/row fields before publication. A revision, identity, period, format or source-permission mismatch does not invoke this fallback. A controlled HTTP 429 comparison retained all 16 rows with their original source identities across the three companies. These are historical annual observations only. [Reviewed SEC pairs](../sources/reviewed_sec_pairs.json)

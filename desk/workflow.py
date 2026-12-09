@@ -65,10 +65,11 @@ def fingerprint(items):
     return hashlib.sha256(payload).hexdigest()
 
 
-def material_fingerprint(items, origin, scenario, versions):
+def material_fingerprint(items, origin, scenario, versions, symbol="INFY"):
     """Identify the effective decision inputs independently of retrieval order and clock."""
     observations = [{k: v for k, v in row.items() if k != "retrieved_at"} for row in items]
     return fingerprint({"version": 1, "origin": origin, "scenario": scenario,
+                        **({"symbol":symbol} if symbol != "INFY" else {}),
                         "methods": versions, "observations": sorted(fingerprint(row) for row in observations)})
 
 
@@ -156,7 +157,7 @@ def eligible_delta(row, snapshot, inactive, origin, cutoff):
 
             def identity(record):
                 cik = record.get("cik")
-                if not cik and origin == "live" and filing_challenge.period_key(record):
+                if not cik and origin == "live" and record.get("url") == filing_challenge.provider.SEC:
                     cik = filing_challenge.CIK
                 return (record.get("symbol"), record.get("entity_id"), cik)
 
@@ -188,18 +189,18 @@ def unique_observations(items):
     return list(unique.values()), repeated_news
 
 
-def update_sentiment(items, origin, duplicates=()):
+def update_sentiment(items, origin, duplicates=(), symbol="INFY"):
     """Rebuild the retained news corpus's derivative after a material change."""
     from sources.provider import _tone
     news = sorted((i for i in items if i["kind"] == "news" and i["id"] not in duplicates), key=lambda i: i["id"])
     retained = [i for i in items if i["kind"] != "sentiment"]
     # The fixture text is a frozen one-bulletin calculation. Without that bulletin it expires.
-    if origin == "live" and news:
+    if origin == "live" and news and symbol == "INFY":
         retained.append(_tone(news))
     return retained
 
 
-def recheck_bulletin(challenge, rows, snapshot, cutoff):
+def recheck_bulletin(challenge, rows, snapshot, cutoff, symbol="INFY"):
     """A complete, newer extraction is required to replace a previously retained page."""
     from sources.provider import refresh_news_url
     refreshed = refresh_news_url(challenge["text"])
@@ -207,7 +208,7 @@ def recheck_bulletin(challenge, rows, snapshot, cutoff):
         challenge["decision"] = "verification_unavailable"
         return [], set(), {}
     for row in refreshed:
-        issue = eligible_delta(row, snapshot, set(), "live", cutoff)
+        issue = filing_challenge.issuer_issue(row, symbol) or eligible_delta(row, snapshot, set(), "live", cutoff)
         if issue:
             challenge.update(decision=issue)
             return [], set(), {}
@@ -230,11 +231,17 @@ def recheck_bulletin(challenge, rows, snapshot, cutoff):
 def execute(workspace, run):
     from research.engine import analyze
     from research.forecast import CALCULATION_VERSION
+    from sources.company_filings import COMPANIES
     from sources.provider import collect_detailed, verify_delta, verify_pdf_pages
 
     if not storage.save(run, "running", "ingestion"):
         return
     parent = storage.get(workspace, run["parent_id"]) if run["parent_id"] else None
+    symbol = (parent or run).get("symbol", "INFY")
+    run["symbol"] = symbol
+    if run["mode"] == "fixture" and symbol != "INFY":
+        raise ValueError("unsupported_fixture_instrument")
+    issuer_args = {"symbol": symbol} if symbol != "INFY" else {}
     challenge = run.get("challenge")
     scenario = None
     reuse = False
@@ -277,22 +284,42 @@ def execute(workspace, run):
             current_passages = {}
             obsolete = set()
             original_accessions = set()
-            filing_link = filing_challenge.link_identity(value) if kind == "url" and run["origin_mode"] == "live" else None
-            if filing_link:
+            document = filing_challenge.document_identity(value) if kind == "url" and run["origin_mode"] == "live" else None
+            if document and document[0] != str(COMPANIES[symbol].get("cik") or "").lstrip("0"):
+                challenge["decision"] = "different_issuer"
+            elif document and symbol == "INFY":
                 try:
-                    delta, original_accessions = filing_challenge.read_filing(challenge, *filing_link)
+                    delta, original_accessions = filing_challenge.read_filing(challenge, *document[1:])
                 except (OSError, ValueError, KeyError, TypeError, IndexError, ArithmeticError, HTTPException):
                     challenge["decision"] = "verification_unavailable"
-            elif kind == "url" and run["origin_mode"] == "live" and existing_news:
-                delta, obsolete, current_passages = recheck_bulletin(challenge, existing_news, snapshot, cutoff)
+            elif document:
+                target = filing_challenge.registered_filing_url(symbol, document)
+                if target:
+                    recorded = next((i for i in items if i.get("url") == target), None)
+                    if recorded:
+                        challenge.update(decision="already_in_snapshot", evidence_id=recorded["id"])
+                    try:
+                        delta = verify_delta(kind, target, items, "live", **issuer_args)
+                    except (OSError, ValueError, HTTPException, subprocess.SubprocessError):
+                        challenge["decision"] = "verification_unavailable"
+            elif kind == "url" and run["origin_mode"] == "live" and existing_news and symbol == "INFY":
+                delta, obsolete, current_passages = recheck_bulletin(challenge, existing_news, snapshot, cutoff, symbol)
             elif kind in {"url","evidence"} and (kind == "url" or not match):
                 try:
-                    delta = verify_delta(kind,value,items,run["origin_mode"])
+                    delta = verify_delta(kind,value,items,run["origin_mode"], **issuer_args)
                 except (OSError, ValueError, HTTPException, subprocess.SubprocessError):
                     challenge["decision"] = "verification_unavailable"
             if kind == "pdf" and not match:
                 matched_pages = [p for p in challenge.get("passages", []) if p.get("visual_agreement") == "matched"]
-                delta = verify_pdf_pages(matched_pages, items, run["origin_mode"])
+                delta = verify_pdf_pages(matched_pages, items, run["origin_mode"], **issuer_args)
+            scoped_delta = []
+            for row in delta:
+                issue = filing_challenge.issuer_issue(row, symbol)
+                if issue:
+                    challenge.setdefault("excluded", []).append({"id": row["id"], "reason": issue})
+                else:
+                    scoped_delta.append(row)
+            delta = scoped_delta
             if run["origin_mode"] == "live":
                 delta = filing_challenge.reconcile(challenge, delta, original_accessions, snapshot, retired_periods)
             reviewed = []
@@ -344,26 +371,26 @@ def execute(workspace, run):
         run["inactive_filing_periods"] = sorted(retired_periods)
 
     else:
-        items, run["source_issues"] = collect_detailed(run["mode"])
+        items, run["source_issues"] = collect_detailed(run["mode"], **issuer_args)
         run["origin_mode"] = run["mode"]
         run["knowledge_cutoff"] = max((i["observed_at"] for i in items), default=None) if run["mode"] == "fixture" else storage.now()
         if run["mode"] == "live":
             cutoff = source_time(run["knowledge_cutoff"])
             retained = []
             for row in items:
-                issue = availability_issue(row, cutoff)
+                issue = filing_challenge.issuer_issue(row, symbol) or availability_issue(row, cutoff)
                 if issue or row.get("fixture") is not False:
                     run["source_issues"].append(f"Excluded {row['id']}: {issue or 'different_data_origin'}")
                 else:
                     retained.append(row)
             if any(row["kind"] == "news" and row not in retained for row in items):
-                retained = update_sentiment(retained,"live")
+                retained = update_sentiment(retained,"live",symbol=symbol)
             items = retained
     items, repeated_news = unique_observations(items)
     duplicates = duplicate_bulletins(items, parent or {})
     news_changed = parent and {i["id"] for i in items if i["kind"] == "news"} != prior_news_ids
     if news_changed or ((duplicates or repeated_news) and not parent):
-        items = update_sentiment(items, run["origin_mode"], duplicates)
+        items = update_sentiment(items, run["origin_mode"], duplicates, symbol)
     if challenge and challenge.get("decision") == "corroborated" and challenge.get("evidence_ids") and not challenge.get("superseded"):
         if all(item_id in duplicates for item_id in challenge["evidence_ids"]):
             challenge["decision"] = "duplicate_bulletin"
@@ -373,16 +400,16 @@ def execute(workspace, run):
     if parent:
         previous_versions = parent.get("method_versions") or method_versions(parent["result"])
         old_material = parent.get("material_input_fingerprint")
-        if old_material and material_fingerprint(effective_items, run["origin_mode"], scenario, previous_versions) == old_material:
+        if old_material and material_fingerprint(effective_items, run["origin_mode"], scenario, previous_versions, symbol) == old_material:
             reuse = True
     run["items"] = items
     run["snapshot_hash"] = fingerprint(items)
     if not storage.save(run, "running", "snapshot_frozen", {"items": len(items), "hash": run["snapshot_hash"]}):
         return
     mode = "hypothetical" if scenario else run["origin_mode"]
-    run["result"] = parent["result"].copy() if reuse else analyze(effective_items, mode, scenario)
+    run["result"] = parent["result"].copy() if reuse else analyze(effective_items, mode, scenario, **issuer_args)
     run["method_versions"] = previous_versions if reuse else method_versions(run["result"], CALCULATION_VERSION)
-    run["material_input_fingerprint"] = material_fingerprint(effective_items, run["origin_mode"], scenario, run["method_versions"])
+    run["material_input_fingerprint"] = material_fingerprint(effective_items, run["origin_mode"], scenario, run["method_versions"], symbol)
     if parent:
         run["method_changes"] = {} if reuse else {
             field: {"before": previous_versions.get(field), "after": value}

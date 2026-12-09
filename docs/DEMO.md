@@ -2,9 +2,9 @@
 
 ## Recorded product tour
 
-[Watch the captioned desk demo](media/desk-demo.mp4). The opening screens show a fresh live Infosys research run from a local application server on 9 December 2026. The subsequent screens show the labeled synthetic fixture. Enable English captions in a player that supports MP4 subtitles. The earlier [fixture-only recording](media/fixture-demo.mp4) remains available.
+[Watch the captioned desk demo](media/desk-demo.mp4). The opening screens show a fresh live Infosys research run from a local application server on 10 December 2026. The subsequent screens show the labeled synthetic fixture. Enable English captions in a player that supports MP4 subtitles. The earlier [fixture-only recording](media/fixture-demo.mp4) remains available.
 
-The captured live run, `ad62f5083d288224ccbfee3568eac7b7`, began at 22:22 IST. The application retrieved ten FY2025 and FY2026 annual financial observations from Infosys Form 20-F, accession `0001193125-26-270520`. Seven Gemini 3.1 Flash-Lite selections passed validation across the analysts, cross-examinations and judge. Price and benchmark coverage was insufficient for a live forecast.
+The captured live run, `bae8a164cc7e87c63775dcdac88e2aeb`, began at 00:24 IST. The application retrieved ten FY2025 and FY2026 annual financial observations from Infosys Form 20-F, accession `0001193125-26-270520`. Seven Gemini 3.1 Flash-Lite selections passed validation across the analysts, cross-examinations and judge. Price and benchmark coverage was insufficient for a live forecast.
 
 | Screen | What to inspect |
 |---|---|
@@ -16,6 +16,10 @@ The captured live run, `ad62f5083d288224ccbfee3568eac7b7`, began at 22:22 IST. T
 | [Fixture portfolio](media/fixture-portfolio.png) · [Paper fill](media/fixture-fill.png) | Virtual cash, held shares, executed fixture price, fee and cash movement |
 | [Scenario](media/fixture-comparison.png) · [Amendment](media/fixture-amendment.png) · [Withdrawal](media/fixture-withdrawal.png) | Changes from distinct frozen baselines and their evidence decisions |
 | [PDF review](media/fixture-pdf.png) | A clipped synthetic statement retained for audit after its extracted text differed from its rendered page |
+
+## Demonstrate the expanded research desk
+
+Open Research and use **Company to research** to switch sectors. An Infosys fixture opens first. Choose TCS, HDFC Bank or Maruti Suzuki, then select **Refresh live research**. Open the dated statement and calculation, then challenge the saved report. For a contrasting source, choose Coal India. Its figures come from a government survey through FY2025. Saved runs keep their company when reopened. The captioned video above covers the earlier Infosys workflow; this walkthrough covers the wider roster. [Coverage matrix](COMPANY_COVERAGE.md)
 
 ## Six-minute guided demonstration
 

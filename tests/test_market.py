@@ -142,6 +142,8 @@ class MarketIntakeTests(unittest.TestCase):
             result = analyze([filing, *market_rows], "live")
         self.assertEqual(result["forecast"]["status"], "pending", result["limitations"])
         self.assertEqual(result["forecast"]["reference"]["stock_close"], 100.25)
+        self.assertEqual(result["forecast"]["reference"]["next_session_close_at"],
+                         next(row for row in market_rows if row["kind"] == "calendar")["next_session_close_at"])
         self.assertEqual(result["analysts"][2]["evidence_ids"], [])
         self.assertEqual(model.select.call_count, 7)
 

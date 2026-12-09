@@ -553,6 +553,19 @@ footer > span:first-child {
   max-width: min(100%, 190px);
 }
 
+.actions:has(.company-select) {
+  align-items: flex-end;
+}
+.company-select {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+.company-select select {
+  max-width: min(100%, 290px);
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

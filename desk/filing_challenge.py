@@ -8,21 +8,63 @@ import re
 from urllib.parse import urlsplit
 
 from sources import provider
+from sources.company_filings import COMPANIES
 
 CIK = "1067491"
 SUBMISSIONS = "https://data.sec.gov/submissions/CIK0001067491.json"
-DOCUMENT = re.compile(r"/Archives/edgar/data/1067491/(\d{18})/([A-Za-z0-9_.-]{1,150})")
+DOCUMENT = re.compile(r"/Archives/edgar/data/([0-9]{1,10})/(\d{18})/([A-Za-z0-9_.-]{1,150})")
 
 
-
-def link_identity(url):
+def document_identity(url):
     parts = urlsplit(url)
     path = DOCUMENT.fullmatch(parts.path)
     if (parts.scheme != "https" or parts.netloc != "www.sec.gov" or
             parts.query or parts.fragment or not path):
         return None
-    number, filename = path.groups()
-    return f"{number[:10]}-{number[10:12]}-{number[12:]}", filename
+    cik, number, filename = path.groups()
+    return cik.lstrip("0"), f"{number[:10]}-{number[10:12]}-{number[12:]}", filename
+
+
+def link_identity(url):
+    identity = document_identity(url)
+    return identity[1:] if identity and identity[0] == CIK else None
+
+
+def registered_filing_url(symbol, document):
+    """An EDGAR accession index and its registered primary report identify the same filing."""
+    url = COMPANIES[symbol].get("filing_url")
+    if not url:
+        return None
+    primary = document_identity(url)
+    if primary and document[:2] == primary[:2] and document[2] in (primary[2], primary[1] + "-index.htm"):
+        return url
+    return None
+
+
+def issuer_issue(row, symbol):
+    """Old, unlabeled observations predate issuer selection and belong to the INFY path."""
+    company = COMPANIES[symbol]
+    expected_cik = str(company.get("cik") or "").lstrip("0")
+    cik = row.get("cik")
+    if cik is not None and str(cik).lstrip("0") != expected_cik:
+        return "different_issuer"
+    if row.get("kind") in {"filing", "cashflow"} and row.get("url"):
+        document = document_identity(row["url"])
+        if document and document[0] != expected_cik:
+            return "different_issuer"
+    if row.get("kind") in {"benchmark", "calendar"}:
+        return None
+    isin = row.get("isin")
+    entity = row.get("entity_id")
+    if (isin and isin != company.get("isin")) or (isinstance(entity, str) and entity.startswith("INE") and
+                                                 entity != company.get("isin")):
+        return "different_issuer"
+    label = row.get("symbol")
+    if label is not None and label != symbol:
+        return "different_issuer"
+    if symbol != "INFY" and not (label or cik or isin or (entity and entity == company.get("isin"))):
+        return "unknown_issuer"
+    return None
 
 
 def period_key(row):
@@ -30,7 +72,9 @@ def period_key(row):
     if row.get("kind") not in {"filing", "cashflow"} or row.get("fixture") is not False:
         return None
     cik = row.get("cik")
-    if str(cik) != CIK and not (cik is None and row.get("url") == provider.SEC):
+    if cik is None:
+        cik = CIK if row.get("url") == provider.SEC else row.get("isin")
+    if not cik:
         return None
     fields = ("metric", "currency", "unit", "basis", "period_end")
     if not all(row.get(key) for key in fields):
@@ -38,7 +82,9 @@ def period_key(row):
     start = row.get("period_start")
     if not start and row.get("period_type") != "instant":
         return None
-    return tuple(row[key] for key in fields) + (start or "instant",)
+    key = tuple(row[key] for key in fields) + (start or "instant",)
+    # Preserve older Infosys exclusion keys already stored on frozen branches.
+    return key if str(cik).lstrip("0") == CIK else (str(cik).lstrip("0"), *key)
 
 
 def read_filing(challenge, accession, filename):
@@ -119,7 +165,8 @@ def reconcile(challenge, rows, originals, snapshot, retired_periods):
             continue
         if len(matching) == 1:
             old = matching[0]
-            if old.get("accession") == row["accession"] and Decimal(str(old["value"])) == Decimal(row["value"]):
+            if (row.get("accession") and old.get("accession") == row["accession"] and
+                    Decimal(str(old["value"])) == Decimal(row["value"])):
                 challenge.update(decision="already_in_snapshot", evidence_id=old["id"])
                 continue
             if (row.get("form") == "20-F/A" and originals == {old.get("accession")}

@@ -34,13 +34,14 @@ class PaperDeliveryTests(unittest.TestCase):
         self.run = self.issue("first")
         self.bar("10:00:00","10:01:00")
 
-    def issue(self,revision,action="PROPOSE",mode="live"):
-        run = storage.create(self.workspace,mode)
+    def issue(self,revision,action="PROPOSE",mode="live",symbol="INFY"):
+        run = storage.create(self.workspace,mode,symbol=symbol)
         run["items"] = [dict(kind="price",symbol="INFY",fixture=False,**{k:self.policy[k] for k in
                                                                         ("provider","agreement_ref","source_host")})]
         run["result"] = {"risk":{"action":action,"reason":"contract test"}, "forecast":{
             "mode":mode,"status":"pending","revision_id":revision,"event_id":"test-event","performance_eligible":mode=="live",
-            "expected_maturity":"2027-01-12","reference":{"company":"INFY","benchmark":"NIFTY 50","sessions":["2026-12-10"]}}}
+            "expected_maturity":"2027-01-12","reference":{"company":"INFY","benchmark":"NIFTY 50",
+                "sessions":["2026-12-10"], "next_session_close_at":stamp("15:30:00")}}}
         storage.save(run,"succeeded","finished")
         return run["id"]
 
@@ -66,6 +67,11 @@ class PaperDeliveryTests(unittest.TestCase):
         self.assertEqual(len(result["ledger"]),1)
         self.assertEqual(result["positions"][0]["quantity"],80)
         self.assertEqual(result["cash_inr"],1000000 + result["ledger"][0]["cash_delta"]/100)
+        order, = result["orders"]
+        self.assertEqual(order["approval_risk_inputs"]["held_shares"], 0)
+        self.assertEqual(order["execution_risk_inputs"]["cash_paise"], 100000000)
+        self.assertEqual(order["execution_risk_inputs"]["stress_after_inr"]["Company gap"], 32000)
+        self.assertNotIn("approval_evidence", order)
         self.assertEqual(live_paper.snapshot(storage.session(None))["orders"],[])
 
     def test_active_policy_and_grant_checked_at_fill(self):
@@ -83,7 +89,8 @@ class PaperDeliveryTests(unittest.TestCase):
 
     def test_isolation_invalid_bar_actions_and_expiry(self):
         for k,v in (("price_unit","rupees"),("volume_unit","shares per day"),("fixture",True),
-                    ("trading_status","suspended"),("actions_through",stamp("09:55:00"))):
+                    ("trading_status","suspended"),("actions_through",stamp("09:55:00")),
+                    ("session_close",stamp("16:00:00"))):
             self.bar("10:00:00","10:01:00",**{k:v})
             with self.assertRaises(ValueError):live_paper.process(self.run)
         self.bar("10:00:00","10:01:00")
@@ -111,6 +118,56 @@ class PaperDeliveryTests(unittest.TestCase):
         conflict = self.issue("first",action="NO_ACTION")
         with self.assertRaisesRegex(ValueError,"conflict"):
             live_paper.process(conflict)
+
+    def test_conflicting_duplicate_cannot_create_the_first_order(self):
+        self.clock.return_value = stamp("10:01:20")
+        conflict = self.issue("first", action="NO_ACTION")
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            live_paper.process(conflict)
+        self.assertEqual(live_paper.snapshot(self.workspace)["orders"], [])
+
+    def test_newer_different_issuer_cannot_supersede_an_infy_order(self):
+        self.assertEqual(live_paper.process(self.run)["status"], "pending")
+        self.clock.return_value = stamp("10:02:10")
+        peer = self.issue("peer", action="NO_ACTION", symbol="TCS")
+        with self.assertRaisesRegex(ValueError, "root live INFY"):
+            live_paper.process(peer)
+        self.clock.return_value = stamp("10:03:15")
+        self.bar("10:02:00", "10:03:00")
+        self.assertEqual(live_paper.process(self.run)["status"], "filled")
+
+    def test_revoked_grant_rolls_back_action_and_order_cancellation(self):
+        live_paper.process(self.run)
+        self.clock.return_value = stamp("10:03:15")
+        self.bar("10:02:00", "10:03:00")
+        live_paper.process(self.run)
+        self.clock.return_value = stamp("10:05:15")
+        self.bar("10:04:00", "10:05:00", close_paise=90000)
+        next_run = self.issue("r2")
+        live_paper.process(next_run)
+        self.clock.return_value = stamp("10:07:15")
+        dividend = dict(id="revoked", kind="dividend", effective_at=stamp("10:06:00"),
+                        published_at=stamp("10:00:00"), paise_per_share=1)
+        self.bar("10:06:00", "10:07:00", actions=[dividend])
+        original_reader = market._read_file
+        grant_path = str(self.path / "grant.json")
+        reads = 0
+
+        def revoke_on_recheck(path):
+            nonlocal reads
+            data, digest = original_reader(path)
+            if path == grant_path:
+                reads += 1
+                if reads == 2:
+                    data["uses"].remove("paper_execution")
+            return data, digest
+
+        before = live_paper.snapshot(self.workspace)
+        with patch("desk.live_paper.market._read_file", side_effect=revoke_on_recheck):
+            with self.assertRaisesRegex(ValueError, "rights"):
+                live_paper.process(next_run)
+        self.assertEqual(live_paper.snapshot(self.workspace), before)
+        self.assertEqual(live_paper.process(next_run)["status"], "cancelled")
 
     def test_changed_bar_or_gap_in_action_history_cannot_fill(self):
         live_paper.process(self.run)

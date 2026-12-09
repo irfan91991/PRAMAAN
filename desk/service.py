@@ -44,11 +44,11 @@ def supervise(workspace, run, process):
         slots.release()
 
 
-def start(workspace, mode, parent=None, challenge=None, *, background=False):
+def start(workspace, mode, parent=None, challenge=None, *, background=False, symbol="INFY"):
     if not slots.acquire(blocking=False):
         raise ValueError("capacity_reached")
     try:
-        run = storage.create(workspace, mode, parent, challenge)
+        run = storage.create(workspace, mode, parent, challenge, symbol=symbol)
         process = multiprocessing.get_context("spawn").Process(target=worker, args=(workspace, run))
         with lock:
             process.start()
@@ -74,11 +74,15 @@ def start(workspace, mode, parent=None, challenge=None, *, background=False):
     return storage.get(workspace, run["id"])
 
 
-INSTRUMENT = {
-    "id": "XNSE:INFY:EQ", "symbol": "INFY", "name": "Infosys", "exchange": "XNSE",
-    "isin": "INE009A01021", "currency": "INR", "sector": "Information technology",
-    "coverage": ["annual filing", "operating cash flow", "attributed news", "news sentiment"],
-}
+def instruments():
+    from sources.company_filings import COMPANIES, SURVEY_ROWS
+
+    return [dict(id=f"XNSE:{symbol}:EQ", symbol=symbol, name=company["name"],
+                 sector=company["sector"], exchange="XNSE", currency="INR", isin=company.get("isin"),
+                 coverage=["FY2025 government survey", "news and sentiment where covered"] if symbol in SURVEY_ROWS
+                 else ["FY2026 annual financials", "news and sentiment where covered"],
+                 fixture_available=(symbol == "INFY"),
+                 live_paper_supported=(symbol == "INFY")) for symbol, company in COMPANIES.items()]
 
 
 def live_dependencies():
@@ -138,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(503, {"database":"unavailable"})
             return self.respond(200, {"database":"ready", "live_dependencies":live_dependencies()})
         if not post and path == "/api/instruments":
-            return self.respond(200, {"instruments": [INSTRUMENT]})
+            return self.respond(200, {"instruments": instruments()})
         jar = SimpleCookie()
         jar.load(self.headers.get("Cookie", ""))
         cookie = jar["desk"].value if "desk" in jar else None
@@ -157,8 +161,9 @@ class Handler(BaseHTTPRequestHandler):
         if post and self.new_session:
             return self.respond(401, {"error":"session_required"})
         if not post and path == "/api/status":
-            return self.respond(200, {"company":INSTRUMENT["name"], "symbol":INSTRUMENT["symbol"], "runs":storage.history(self.workspace),
-                                      "scope":"single-company preview", "live_readiness":"unverified", "dependencies":live_dependencies()})
+            return self.respond(200, {"company":"Infosys", "symbol":"INFY", "instruments":instruments(),
+                                      "runs":storage.history(self.workspace), "live_readiness":"unverified",
+                                      "dependencies":live_dependencies()})
         if not post and path == "/api/portfolio":
             run_id = parse_qs(urlsplit(self.path).query).get("run_id", [None])[0]
             return self.respond(200, paper.snapshot(self.workspace, run_id) if run_id else storage.portfolio(self.workspace))
@@ -178,9 +183,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("object_required")
             background = self.headers.get("Prefer", "").lower() == "respond-async"
             if path == "/api/runs" and body.get("mode") in ("fixture","live"):
-                if body.get("symbol", INSTRUMENT["symbol"]) != INSTRUMENT["symbol"]:
+                mode, symbol = body["mode"], body.get("symbol", "INFY")
+                from sources.company_filings import COMPANIES
+                if not isinstance(symbol, str) or symbol not in COMPANIES or (mode == "fixture" and symbol != "INFY"):
                     return self.respond(400, {"error": "unsupported_instrument"})
-                return self.respond(202 if background else 201, start(self.workspace, body["mode"], background=background))
+                return self.respond(202 if background else 201,
+                                    start(self.workspace, mode, background=background, symbol=symbol))
             if match and match[2]:
                 base = storage.get(self.workspace, match[1])
                 if match[2] == "cancel":

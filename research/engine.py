@@ -50,16 +50,16 @@ def admitted(items, mode):
              set(i["source_ids"].split(",")) <= ids)]
 
 
-def reference(items, fixture):
+def reference(items, fixture, symbol="INFY"):
     groups = {kind: [i for i in items if i["kind"] == kind] for kind in ("price", "benchmark", "calendar")}
     if any(len(group) != 1 for group in groups.values()):
         raise ValueError("The forecast needs an unambiguous company close, benchmark close and versioned trading calendar.")
     stock, benchmark, calendar = (groups[k][0] for k in ("price", "benchmark", "calendar"))
     session = stock["session"]
-    if session != benchmark["session"] or stock.get("symbol") != "INFY" or benchmark.get("symbol") != "NIFTY 50":
+    if session != benchmark["session"] or stock.get("symbol") != symbol or benchmark.get("symbol") != "NIFTY 50":
         raise ValueError("Company and benchmark reference sessions or instruments do not match.")
     if stock.get("currency") != "INR" or benchmark.get("currency") != "points":
-        raise ValueError("Reference close units must be INR for INFY and index points for NIFTY 50.")
+        raise ValueError("Reference close units must be INR for the stock and index points for NIFTY 50.")
     if not fixture and (session != calendar.get("latest_completed_session") or
                         stock.get("split_bonus_compatible") is not True or not calendar.get("calendar_version")):
         raise ValueError("The latest completed session, adjustment basis and official calendar must be verified.")
@@ -72,8 +72,9 @@ def reference(items, fixture):
         date.fromisoformat(day)
     if session not in sessions:
         raise ValueError("The reference date is absent from the calendar.")
-    return {**({"maturity_close_at": calendar["maturity_close_at"]} if calendar.get("maturity_close_at") else {}),
-            "company": "INFY", "benchmark": "NIFTY 50", "session": session,
+    timestamps = {key: calendar[key] for key in ("next_session_close_at", "maturity_close_at") if calendar.get(key)}
+    return {**timestamps,
+            "company": symbol, "benchmark": "NIFTY 50", "session": session,
             "stock_close": float(stock["value"]), "benchmark_close": float(benchmark["value"]),
             "stock_source": stock["id"], "benchmark_source": benchmark["id"], "calendar_source": calendar["id"],
             "stock_price_basis": stock.get("convention"), "benchmark_price_basis": benchmark.get("convention"),
@@ -94,8 +95,8 @@ def active_observations(items):
     return [i for i in items if i["id"] not in replaced]
 
 
-def revenue_change(items):
-    rows = [i for i in items if i["kind"] == "filing" and i.get("metric") == "revenue"
+def annual_change(items, metric):
+    rows = [i for i in items if i["kind"] == "filing" and i.get("metric") == metric
             and all(i.get(k) for k in ("period_end", "period_start", "value", "currency", "unit", "basis"))]
     if len(rows) < 2:
         return None
@@ -107,7 +108,8 @@ def revenue_change(items):
         comparisons = [r for r in rows if date.fromisoformat(r["period_end"]) ==
                        current_end.replace(year=current_end.year - 1) and
                        date.fromisoformat(r["period_start"]) == current_start.replace(year=current_start.year - 1)
-                       and all(r.get(k) == current.get(k) for k in ("basis", "unit", "currency", "symbol", "entity_id", "cik"))]
+                       and all(r.get(k) == current.get(k) for k in (
+                           "basis", "unit", "currency", "symbol", "entity_id", "cik", "metric_label"))]
         if len(comparisons) != 1 or sum(r["period_end"] == current["period_end"] for r in rows) != 1:
             return None
         prior = comparisons[0]
@@ -118,8 +120,9 @@ def revenue_change(items):
     except (ValueError, InvalidOperation, ArithmeticError):
         return None
     ids = [prior["id"], current["id"]]
-    return {"id": identifier("revenue-yoy-v1", ids, str(change)), "type": "DERIVED_VALUE",
-            "text": (f"Revenue changed by {change:+.2f}% from the period ended {prior['period_end']} "
+    name = current.get("metric_label") or metric.replace("_", " ").capitalize()
+    return {"id": identifier(metric.replace("_", "-") + "-yoy-v1", ids, str(change)), "type": "DERIVED_VALUE",
+            "text": (f"{name} changed by {change:+.2f}% from the period ended {prior['period_end']} "
                      f"to {current['period_end']} on a {current['basis']} basis."),
             "evidence_id": current["id"], "evidence_ids": ids, "locator": current["locator"],
             "calculation": {"formula": "100 × (current − prior) / prior", "current": str(new), "prior": str(old),
@@ -139,14 +142,14 @@ def financial_ratios(items):
             metric = row.get("metric")
             if (row["kind"], metric) not in {(top_kind, top), (bottom_kind, bottom)}:
                 continue
-            fields = ("cik", "accession", "period_end", "basis", "currency", "unit")
+            fields = ("accession", "period_end", "basis", "currency", "unit")
             if period_type == "duration":
                 if row.get("period_type", "duration") != "duration":
                     continue
                 fields += ("period_start",)
             elif row.get("period_type") != "instant" or row.get("period_start"):
                 continue
-            key = tuple(row.get(field) for field in fields)
+            key = (row.get("cik") or row.get("entity_id"), *(row.get(field) for field in fields))
             if all(key):
                 groups.setdefault(key, {}).setdefault(metric, []).append(row)
         for group in groups.values():
@@ -186,14 +189,15 @@ def claims_for(items):
                     "price": "OBSERVED_VALUE", "benchmark": "OBSERVED_VALUE"}.get(item["kind"], "REPORTED_FACT")
         claims.append({"id": identifier(category, item["id"], item["text"]), "type": category, "text": item["text"],
                        "evidence_id": item["id"], "locator": item["locator"]})
-    derived = revenue_change(items)
-    if derived:
-        claims.append(derived)
+    for metric in ("revenue", "net_interest_revenue", "net_profit"):
+        derived = annual_change(items, metric)
+        if derived:
+            claims.append(derived)
     claims.extend(financial_ratios(items))
     return claims
 
 
-def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
+def analyze(items, mode, scenario=None, *, verify_fixture_model=False, symbol="INFY"):
     if verify_fixture_model and mode != "fixture":
         raise ValueError("Live model verification uses isolated fixture mode")
     if mode not in {"live", "fixture", "hypothetical"}:
@@ -203,7 +207,10 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
             raise ValueError("A bounded hypothetical premise is required")
     elif scenario is not None:
         raise ValueError("A scenario premise requires an isolated hypothetical branch")
-    items = active_observations(admitted(items, mode))
+    company_items = [i for i in items if isinstance(i, dict) and (i.get("symbol") in (None, symbol) or
+             i.get("kind") == "benchmark" and i.get("symbol") == "NIFTY 50") and
+             (symbol == "INFY" or i.get("kind") in {"benchmark", "calendar"} or i.get("symbol") == symbol)]
+    items = active_observations(admitted(company_items, mode))
     fixture = bool(items) and all(i["fixture"] for i in items)
     claims = claims_for(items)
     model = None
@@ -263,12 +270,13 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
                 outcome["evidence_ids"] = judge["evidence_ids"]
         result.update(analysts=analysts, cross_examination=cross, judge=judge,
                       model_status=model.name if model else "deterministic fixture adapter")
-        if any(not a["evidence_ids"] and not (a["role"] == "Market analyst" and withheld_market_context)
+        if any(not a["evidence_ids"] and not (a["role"] == "Market analyst" and
+               (withheld_market_context or not forecast_inputs_available))
                for a in analysts):
             raise ValueError("An analyst lacks admissible evidence for its lens.")
         if not any(i["kind"] == "filing" for i in debate_items):
             raise ValueError("A forecast needs a verified company filing.")
-        ref = reference(items, fixture)
+        ref = reference(items, fixture, symbol)
         if fixture and model is None and scenario is not None:
             shift = SHIFT.fullmatch(scenario.strip())
             if not shift:
@@ -295,11 +303,12 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False):
             result["model_calls"] = model.log
             result["model_usage"] = run_usage(model.log)
     forecast = result["forecast"]
-    eligible = (forecast["status"] == "pending" and forecast["expected_stock_return"] > 0
+    eligible = (symbol == "INFY" and forecast["status"] == "pending" and forecast["expected_stock_return"] > 0
                 and forecast["expected_downside"] < .03 and forecast["p_outperform"] > .5)
     reason = ("Positive modeled return, an outperformance edge and expected downside below the 3% screening threshold. "
               "The account must still pass position, liquidity and stress checks." if eligible else
               forecast["reason"] if forecast["status"] == "withheld" else
+              "Live paper execution is currently scoped to INFY." if symbol != "INFY" else
               "The assumed return, relative edge or modeled downside does not clear the research screen.")
     result["risk"] = {"action": "PROPOSE" if eligible else "NO_ACTION", "reason": reason,
                       "stage": "research eligibility", "policy_version": "research-screen-v1"}

@@ -10,11 +10,11 @@ def advance(cursor=0, batch=12):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
     with storage.database() as db:
         rows = db.execute(
-            "SELECT f.seq,f.run_id FROM forecast_revisions f "
+            "SELECT f.seq,f.run_id FROM forecast_revisions f JOIN runs r ON r.id=f.run_id AND r.symbol='INFY' "
             "LEFT JOIN live_orders o ON o.workspace=f.workspace AND o.revision=f.revision_id "
             "WHERE f.seq>? AND (o.status='pending' OR (o.id IS NULL AND f.issued_at>=? "
-            "AND NOT EXISTS(SELECT 1 FROM forecast_revisions later "
-            "WHERE later.workspace=f.workspace AND later.seq>f.seq))) ORDER BY f.seq LIMIT ?",
+            "AND NOT EXISTS(SELECT 1 FROM forecast_revisions later JOIN runs r2 ON r2.id=later.run_id "
+            "WHERE later.workspace=f.workspace AND later.seq>f.seq AND r2.symbol='INFY'))) ORDER BY f.seq LIMIT ?",
             (cursor, cutoff, batch)).fetchall()
     for row in rows:
         try:

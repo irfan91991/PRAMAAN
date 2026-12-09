@@ -7,8 +7,9 @@ import sys
 
 
 class Passages(HTMLParser):
-    def __init__(self):
+    def __init__(self, company_names=("Infosys",)):
         super().__init__()
+        self.issuer = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(name) for name in company_names) + r")(?!\w)", re.I)
         self.tag = None
         self.words = []
         self.rows = []
@@ -39,7 +40,7 @@ class Passages(HTMLParser):
             return
         if tag == self.tag:
             text = " ".join("".join(self.words).split())
-            if len(text) <= 1200 and re.search(r"\binfosys\b", text, re.I):
+            if len(text) <= 1200 and self.issuer.search(text):
                 self.rows.append([self.ordinal, text])
             self.tag = None
 
@@ -59,7 +60,7 @@ if __name__ == "__main__":
     if len(raw) > limit:
         raise ValueError("Content API response exceeds the reader limit")
     payload = json.loads(raw)
-    parser = Passages()
+    parser = Passages(sys.argv[1:] or ("Infosys",))
     parser.feed(payload["details"]["body"])
     parser.close()
     print(json.dumps({"title": payload["title"], "path": payload["base_path"],

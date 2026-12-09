@@ -1,0 +1,12 @@
+{
+  "name": "pramaan-accessibility-checks",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "axe-core": "4.11.1",
+    "jsdom": "29.1.1"
+  }
+}

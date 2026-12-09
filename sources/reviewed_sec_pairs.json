@@ -1,0 +1,405 @@
+{
+  "pairs": {
+    "2084768": {
+      "retrieved_at": "2026-12-09T19:08:21Z",
+      "rows": [
+        {
+          "row": {
+            "accepted_utc": "2026-06-02T20:13:00Z",
+            "adsh": "0001193125-26-253514",
+            "cik": "1123799",
+            "company_name": "WIPRO LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-06-02",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2025-03-31",
+            "source_quarter": "2026q2",
+            "tag": "CashFlowsFromUsedInOperatingActivities",
+            "taxonomy": "ifrs",
+            "ticker": "WIT",
+            "uom": "INR",
+            "value": 169426000000.0
+          },
+          "row_idx": 2084768,
+          "truncated_cells": []
+        },
+        {
+          "row": {
+            "accepted_utc": "2026-06-02T20:13:00Z",
+            "adsh": "0001193125-26-253514",
+            "cik": "1123799",
+            "company_name": "WIPRO LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-06-02",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2026-03-31",
+            "source_quarter": "2026q2",
+            "tag": "CashFlowsFromUsedInOperatingActivities",
+            "taxonomy": "ifrs",
+            "ticker": "WIT",
+            "uom": "INR",
+            "value": 149316000000.0
+          },
+          "row_idx": 2084769,
+          "truncated_cells": []
+        }
+      ],
+      "source_sha256": "0ad110387a75617b03e5257b66e169f1e941c7361517496b7e28954a778e212d"
+    },
+    "2085121": {
+      "retrieved_at": "2026-12-09T19:08:21Z",
+      "rows": [
+        {
+          "row": {
+            "accepted_utc": "2026-06-02T20:13:00Z",
+            "adsh": "0001193125-26-253514",
+            "cik": "1123799",
+            "company_name": "WIPRO LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-06-02",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2025-03-31",
+            "source_quarter": "2026q2",
+            "tag": "ProfitLoss",
+            "taxonomy": "ifrs",
+            "ticker": "WIT",
+            "uom": "INR",
+            "value": 132180000000.0
+          },
+          "row_idx": 2085121,
+          "truncated_cells": []
+        },
+        {
+          "row": {
+            "accepted_utc": "2026-06-02T20:13:00Z",
+            "adsh": "0001193125-26-253514",
+            "cik": "1123799",
+            "company_name": "WIPRO LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-06-02",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2026-03-31",
+            "source_quarter": "2026q2",
+            "tag": "ProfitLoss",
+            "taxonomy": "ifrs",
+            "ticker": "WIT",
+            "uom": "INR",
+            "value": 132655000000.0
+          },
+          "row_idx": 2085122,
+          "truncated_cells": []
+        }
+      ],
+      "source_sha256": "a492102e15edf2431b3b370cc85af3c56cd7f1f06a015814fc4358c92b912d66"
+    },
+    "2085170": {
+      "retrieved_at": "2026-12-09T19:08:21Z",
+      "rows": [
+        {
+          "row": {
+            "accepted_utc": "2026-06-02T20:13:00Z",
+            "adsh": "0001193125-26-253514",
+            "cik": "1123799",
+            "company_name": "WIPRO LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-06-02",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2025-03-31",
+            "source_quarter": "2026q2",
+            "tag": "Revenue",
+            "taxonomy": "ifrs",
+            "ticker": "WIT",
+            "uom": "INR",
+            "value": 890884000000.0
+          },
+          "row_idx": 2085170,
+          "truncated_cells": []
+        },
+        {
+          "row": {
+            "accepted_utc": "2026-06-02T20:13:00Z",
+            "adsh": "0001193125-26-253514",
+            "cik": "1123799",
+            "company_name": "WIPRO LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-06-02",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2026-03-31",
+            "source_quarter": "2026q2",
+            "tag": "Revenue",
+            "taxonomy": "ifrs",
+            "ticker": "WIT",
+            "uom": "INR",
+            "value": 926240000000.0
+          },
+          "row_idx": 2085171,
+          "truncated_cells": []
+        }
+      ],
+      "source_sha256": "7e40156728065de9d3142cb01eaf37a2a96081c3f66488204938fc0d0a618e89"
+    },
+    "2546714": {
+      "retrieved_at": "2026-12-09T19:08:21Z",
+      "rows": [
+        {
+          "row": {
+            "accepted_utc": "2026-05-29T21:13:00Z",
+            "adsh": "0001575872-26-000381",
+            "cik": "1135951",
+            "company_name": "DR REDDYS LABORATORIES LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-05-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2025-03-31",
+            "source_quarter": "2026q2",
+            "tag": "CashFlowsFromUsedInOperatingActivities",
+            "taxonomy": "ifrs",
+            "ticker": "RDY",
+            "uom": "INR",
+            "value": 46428000000.0
+          },
+          "row_idx": 2546714,
+          "truncated_cells": []
+        },
+        {
+          "row": {
+            "accepted_utc": "2026-05-29T21:13:00Z",
+            "adsh": "0001575872-26-000381",
+            "cik": "1135951",
+            "company_name": "DR REDDYS LABORATORIES LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-05-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2026-03-31",
+            "source_quarter": "2026q2",
+            "tag": "CashFlowsFromUsedInOperatingActivities",
+            "taxonomy": "ifrs",
+            "ticker": "RDY",
+            "uom": "INR",
+            "value": 56755000000.0
+          },
+          "row_idx": 2546715,
+          "truncated_cells": []
+        }
+      ],
+      "source_sha256": "7a95dd338528b9cad1160d9c5f3611536ed569091a5c9e6ed4a88db17c324070"
+    },
+    "2547020": {
+      "retrieved_at": "2026-12-09T19:08:21Z",
+      "rows": [
+        {
+          "row": {
+            "accepted_utc": "2026-05-29T21:13:00Z",
+            "adsh": "0001575872-26-000381",
+            "cik": "1135951",
+            "company_name": "DR REDDYS LABORATORIES LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-05-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2025-03-31",
+            "source_quarter": "2026q2",
+            "tag": "ProfitLoss",
+            "taxonomy": "ifrs",
+            "ticker": "RDY",
+            "uom": "INR",
+            "value": 57245000000.0
+          },
+          "row_idx": 2547020,
+          "truncated_cells": []
+        },
+        {
+          "row": {
+            "accepted_utc": "2026-05-29T21:13:00Z",
+            "adsh": "0001575872-26-000381",
+            "cik": "1135951",
+            "company_name": "DR REDDYS LABORATORIES LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-05-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2026-03-31",
+            "source_quarter": "2026q2",
+            "tag": "ProfitLoss",
+            "taxonomy": "ifrs",
+            "ticker": "RDY",
+            "uom": "INR",
+            "value": 42466000000.0
+          },
+          "row_idx": 2547021,
+          "truncated_cells": []
+        }
+      ],
+      "source_sha256": "3fe7ae2c32e32fe1216f266769d4b7382426665c959dcc0c610d0246ba253b9f"
+    },
+    "2547080": {
+      "retrieved_at": "2026-12-09T19:08:21Z",
+      "rows": [
+        {
+          "row": {
+            "accepted_utc": "2026-05-29T21:13:00Z",
+            "adsh": "0001575872-26-000381",
+            "cik": "1135951",
+            "company_name": "DR REDDYS LABORATORIES LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-05-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2025-03-31",
+            "source_quarter": "2026q2",
+            "tag": "Revenue",
+            "taxonomy": "ifrs",
+            "ticker": "RDY",
+            "uom": "INR",
+            "value": 325535000000.0
+          },
+          "row_idx": 2547080,
+          "truncated_cells": []
+        },
+        {
+          "row": {
+            "accepted_utc": "2026-05-29T21:13:00Z",
+            "adsh": "0001575872-26-000381",
+            "cik": "1135951",
+            "company_name": "DR REDDYS LABORATORIES LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-05-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2026-03-31",
+            "source_quarter": "2026q2",
+            "tag": "Revenue",
+            "taxonomy": "ifrs",
+            "ticker": "RDY",
+            "uom": "INR",
+            "value": 335933000000.0
+          },
+          "row_idx": 2547081,
+          "truncated_cells": []
+        }
+      ],
+      "source_sha256": "3f1cc5c02cde34e582216c44ced51e08f2a96c38306a8ac30044a8d518b824ad"
+    },
+    "447033": {
+      "retrieved_at": "2026-12-09T19:08:23Z",
+      "rows": [
+        {
+          "row": {
+            "accepted_utc": "2026-07-29T10:06:00Z",
+            "adsh": "0001193125-26-322004",
+            "cik": "1144967",
+            "company_name": "HDFC BANK LTD",
+            "duration_quarters": 0,
+            "filed_date": "2026-07-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2025-03-31",
+            "source_quarter": "2026q3",
+            "tag": "Assets",
+            "taxonomy": "us-gaap",
+            "ticker": "HDB",
+            "uom": "INR",
+            "value": 48187671100000.0
+          },
+          "row_idx": 447033,
+          "truncated_cells": []
+        },
+        {
+          "row": {
+            "accepted_utc": "2026-07-29T10:06:00Z",
+            "adsh": "0001193125-26-322004",
+            "cik": "1144967",
+            "company_name": "HDFC BANK LTD",
+            "duration_quarters": 0,
+            "filed_date": "2026-07-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2026-03-31",
+            "source_quarter": "2026q3",
+            "tag": "Assets",
+            "taxonomy": "us-gaap",
+            "ticker": "HDB",
+            "uom": "INR",
+            "value": 52621193200000.0
+          },
+          "row_idx": 447034,
+          "truncated_cells": []
+        }
+      ],
+      "source_sha256": "1f3897826b91045edbe7f5d4abfc7a2a66f02bbf792873d320cc3711f67e7e47"
+    },
+    "447258": {
+      "retrieved_at": "2026-12-09T19:08:23Z",
+      "rows": [
+        {
+          "row": {
+            "accepted_utc": "2026-07-29T10:06:00Z",
+            "adsh": "0001193125-26-322004",
+            "cik": "1144967",
+            "company_name": "HDFC BANK LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-07-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2025-03-31",
+            "source_quarter": "2026q3",
+            "tag": "InterestIncomeExpenseNet",
+            "taxonomy": "us-gaap",
+            "ticker": "HDB",
+            "uom": "INR",
+            "value": 1404485600000.0
+          },
+          "row_idx": 447258,
+          "truncated_cells": []
+        },
+        {
+          "row": {
+            "accepted_utc": "2026-07-29T10:06:00Z",
+            "adsh": "0001193125-26-322004",
+            "cik": "1144967",
+            "company_name": "HDFC BANK LTD",
+            "duration_quarters": 4,
+            "filed_date": "2026-07-29",
+            "fiscal_period": "FY",
+            "fiscal_year": "2026",
+            "form": "20-F",
+            "period_end": "2026-03-31",
+            "source_quarter": "2026q3",
+            "tag": "InterestIncomeExpenseNet",
+            "taxonomy": "us-gaap",
+            "ticker": "HDB",
+            "uom": "INR",
+            "value": 1499769500000.0
+          },
+          "row_idx": 447259,
+          "truncated_cells": []
+        }
+      ],
+      "source_sha256": "672335d38afa7be607a1594bf614af5c662607c1db233bfb24d1abf6ff5df3bc"
+    }
+  },
+  "revision": "63433fec044d25fa9e96654882441ed647f36177"
+}

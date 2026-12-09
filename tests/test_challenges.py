@@ -181,3 +181,47 @@ class ChallengeLineageTests(unittest.TestCase):
         self.assertTrue(rejected["reused_decision"])
         self.assertEqual(rejected["method_versions"]["prompt_version"], "previous-prompt")
         self.assertEqual(rejected["method_changes"], {})
+
+    def test_peer_run_rejects_foreign_sources_and_preserves_company_across_branches(self):
+        from sources.company_filings import COMPANIES
+        company = COMPANIES["WIPRO"]
+        cik = str(company["cik"]).lstrip("0")
+        period = "2026-03-31"
+        original = dict(kind="filing", id="peer-annual", cik=cik, symbol="WIPRO", title="Test annual result",
+                        fixture=False, shareable_with_model=True, text="The issuer reported test annual revenue.",
+                        locator="Annual financial statement, revenue", value="100", accession="test-accession",
+                        observed_at="2026-06-15T10:00:00Z", url=company["filing_url"], period_start="2025-04-01",
+                        period_end=period, basis="consolidated", currency="INR", unit="INR", metric="revenue")
+        wrong = dict(original, id="wrong-issuer", cik="1067491", symbol="WIPRO", value="999")
+        unknown = {k: v for k,v in original.items() if k not in {"cik","symbol"}}
+        unknown["id"] = "unknown-issuer"
+        root = storage.create(self.workspace, "live", symbol="WIPRO")
+        with patch.object(provider, "collect_detailed", return_value=([original, wrong, unknown], [])) as collect:
+            workflow.execute(self.workspace, root)
+        collect.assert_called_once_with("live", symbol="WIPRO")
+        base = storage.get(self.workspace, root["id"])
+        self.assertEqual(base["items"], [original])
+        self.assertTrue(any("different_issuer" in issue for issue in base["source_issues"]))
+        self.assertTrue(any("unknown_issuer" in issue for issue in base["source_issues"]))
+        with patch.object(provider, "verify_delta", return_value=[wrong]) as verify:
+            text = self.fork(base, "evidence", "Test issuer challenge")
+            url = self.fork(base, "url", provider.ANNUAL_REPORT)
+        verify.assert_called_once_with("evidence", "Test issuer challenge", [original], "live", symbol="WIPRO")
+        self.assertEqual(text["challenge"]["excluded"], [{"id":"wrong-issuer", "reason":"different_issuer"}])
+        self.assertEqual(url["challenge"]["decision"], "different_issuer")
+        from desk.filing_challenge import document_identity
+        _, accession, _ = document_identity(company["filing_url"])
+        index_url = company["filing_url"].rsplit("/", 1)[0] + "/" + accession + "-index.htm"
+        with patch.object(provider, "verify_delta", return_value=[]) as verify_filing:
+            repeated = self.fork(base, "url", index_url)
+        verify_filing.assert_called_once_with("url", company["filing_url"], [original], "live", symbol="WIPRO")
+        self.assertTrue(repeated["reused_decision"])
+        self.assertEqual(repeated["challenge"]["decision"], "already_in_snapshot")
+        with patch.object(provider, "verify_pdf_pages", return_value=[wrong]) as verify_pdf:
+            pdf = self.run_desk("replay", base, {"kind":"pdf", "text":"Submitted PDF", "sha256":"example", "passages":[]})
+        verify_pdf.assert_called_once_with([], [original], "live", symbol="WIPRO")
+        for branch in (url,text,pdf):
+            self.assertEqual(branch["symbol"], "WIPRO")
+            self.assertTrue(branch["reused_decision"])
+            self.assertEqual(branch["items"], [original])
+        self.assertEqual(storage.get(self.workspace, root["id"])["items"], [original])

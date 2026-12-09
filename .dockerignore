@@ -9,6 +9,7 @@
 !research/*.py
 !sources/
 !sources/*.py
+!sources/reviewed_sec_pairs.json
 !fixtures/
 !fixtures/*.json
 !migrations/
@@ -19,3 +20,4 @@
 !ui/*.html
 !ui/*.css
 !ui/*.js
+ui/node_modules

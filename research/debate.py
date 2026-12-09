@@ -44,10 +44,10 @@ def debate(items, scenario, model, growth_claim=None, cash_claim=None):
                 growth_claim["evidence_ids"]) <= {i["id"] for i in relevant}:
             if role == "Business analyst":
                 comparative = (growth_claim["text"],
-                               "Sales alone cannot establish whether profit grew or customers ordered more.",
-                               "Compare the next filing's operating margin and management's demand commentary.")
+                               "One change does not establish how much of the result can recur.",
+                               "Compare the next filing and management's explanation of the result.")
             else:
-                comparative = ("The revenue comparison covers two periods. It leaves the next quarter's demand uncertain.",
+                comparative = ("The comparison covers two periods. It leaves the next quarter's results uncertain.",
                                growth_claim["text"],
                                "Check the next comparable period for a reversal and examine the reporting basis.")
             choices = (comparative, *choices)

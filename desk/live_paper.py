@@ -40,6 +40,15 @@ def _bar(policy, value, now):
     return start, end, close, coverage_start
 
 
+def _recheck_delivery(policy_path, policy_hash, bar):
+    """Validate the same active grant and bar again before persisting changes."""
+    current, current_hash = market._read_file(policy_path)
+    committed = paper.instant(storage.now())
+    _bar(current, bar, committed)
+    _check(current_hash == policy_hash, "Execution authority changed during processing")
+    return committed
+
+
 def _observe(db, workspace, end, bar):
     terms = (bar["close_paise"], bar["volume"], paper.instant(bar["session_open"]).isoformat(),
              paper.instant(bar["session_close"]).isoformat())
@@ -132,8 +141,8 @@ def process(run_id):
     with storage.database() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
-        _check(row and row["mode"] == "live" and row["parent_id"] is None and row["status"] == "succeeded",
-               "A successful root live run is required")
+        _check(row and row["mode"] == "live" and row["parent_id"] is None and row["status"] == "succeeded"
+               and row["symbol"] == "INFY", "A successful root live INFY run is required")
         workspace = row["workspace"]
         run = json.loads(row["payload"])
         result = run["result"]
@@ -143,11 +152,17 @@ def process(run_id):
                forecast.get("status") == "pending" and ref.get("company") == "INFY" and
                ref.get("benchmark") == "NIFTY 50", "A published live INFY forecast is required")
         revision = forecast["revision_id"]
+        publication = db.execute(
+            "SELECT run_id FROM forecast_revisions WHERE workspace=? AND event_id=? AND revision_id=?",
+            (workspace, forecast.get("event_id"), revision),
+        ).fetchone()
+        _check(publication is not None, "The forecast has no prospective publication record")
         order_id = identifier("live-order-v1", workspace, revision)
         old = db.execute("SELECT * FROM live_orders WHERE id=?", (order_id,)).fetchone()
         intention = identifier(revision, result["risk"], forecast.get("outcomes"), ref)
-        if old and old["run_id"] != run_id:
-            origin = db.execute("SELECT payload FROM runs WHERE id=?", (old["run_id"],)).fetchone()
+        canonical_run = publication["run_id"]
+        if canonical_run != run_id:
+            origin = db.execute("SELECT payload FROM runs WHERE id=?", (canonical_run,)).fetchone()
             baseline = json.loads(origin[0])["result"]
             expected = identifier(revision, baseline["risk"], baseline["forecast"].get("outcomes"),
                                   baseline["forecast"]["reference"])
@@ -155,7 +170,7 @@ def process(run_id):
         if old and old["status"] != "pending":
             return _order(db, order_id)
         now = paper.instant(storage.now())
-        latest = db.execute("SELECT payload,status FROM runs WHERE workspace=? AND parent_id IS NULL AND mode='live' "
+        latest = db.execute("SELECT payload,status FROM runs WHERE workspace=? AND parent_id IS NULL AND mode='live' AND symbol='INFY' "
                             "AND status IN ('succeeded','degraded') AND created_at>? ORDER BY created_at DESC,id DESC LIMIT 1",
                             (workspace,row["created_at"])).fetchone()
         newer = False
@@ -178,7 +193,7 @@ def process(run_id):
                                                      (workspace,)).fetchone():
             db.execute("INSERT INTO live_orders(id,workspace,run_id,revision,side,quantity,status,created,"
                        "approval_policy,checks) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                       (order_id,workspace,run_id,revision,"none",0,"no_action",storage.now(),version,
+                       (order_id,workspace,canonical_run,revision,"none",0,"no_action",storage.now(),version,
                         json.dumps({"research":result["risk"]["reason"]})))
             return _order(db, order_id)
         policy_path = os.environ.get("PRAMAAN_MARKET_POLICY_FILE")
@@ -188,6 +203,9 @@ def process(run_id):
         bar, bar_hash = market._read_file(bar_path)
         start, end, close, coverage_start = _bar(policy, bar, now)
         _check(ref["sessions"][0] == end.date().isoformat(), "A fresh event reference is required for this session")
+        if ref.get("next_session_close_at"):
+            _check(close == paper.instant(ref["next_session_close_at"]),
+                   "Execution close disagrees with the published reference calendar")
         source = next((item for item in run["items"] if item.get("kind") == "price" and
                        item.get("symbol") == "INFY" and item.get("fixture") is False), {})
         _check(all(source.get(key) == policy[key] for key in ("provider","agreement_ref","source_host")),
@@ -205,6 +223,7 @@ def process(run_id):
             _check(close == paper.instant(old["expiry"]), "Session expiry changed")
         _observe(db, workspace, end, bar)
         if old and start < paper.instant(old["created"]):
+            _recheck_delivery(policy_path, policy_hash, bar)
             return _order(db, order_id)
         if book["observed"]:
             _check(end >= paper.instant(book["observed"]), "Execution observation predates account valuation")
@@ -213,6 +232,7 @@ def process(run_id):
         _check(not book["halt_reason"], "Paper account paused for corporate-action reconciliation")
         changed, reason = _actions(db,workspace,book,bar,coverage_start,end)
         if changed:
+            _recheck_delivery(policy_path, policy_hash, bar)
             if not reason:
                 _mark_after_actions(db,workspace,bar["close_paise"],end)
             if old:
@@ -229,7 +249,6 @@ def process(run_id):
         defensive = book["defensive"] or nav * 100 <= peak * 92
         state = dict(qty=holding, cash=book["cash_paise"], symbol="INFY", positions={}, peak=peak,
                      policy=version, defensive=defensive)
-        evidence = json.dumps(dict(bar=bar, bar_sha256=bar_hash, policy_sha256=policy_hash))
         target = 0 if defensive else nav * min(8, paper.POSITION_CAP[version]) // (100 * price)
         if action == "NO_ACTION" and not defensive:
             # Reduce a drift breach; otherwise retain the existing holding.
@@ -240,22 +259,29 @@ def process(run_id):
                               "JOIN live_orders o ON o.id=f.order_id WHERE o.workspace=? AND f.session_date=?",
                               (workspace,end.date().isoformat())).fetchone()[0]
         checks = paper.checks(state,side,qty,price,volume,turnover,end)
+        proposed_holding = holding + (qty if side == "buy" else -qty)
+        audit = dict(account_version=book["version"], cash_paise=book["cash_paise"], held_shares=holding,
+                     mark_paise=price, peak_paise=peak, defensive=bool(defensive), turnover_paise=int(turnover),
+                     stress_before_inr=paper.stress_inr({"INFY": holding * price}),
+                     stress_after_inr=(paper.stress_inr({"INFY": proposed_holding * price})
+                                       if proposed_holding >= 0 else None))
+        evidence = json.dumps(dict(bar=bar, bar_sha256=bar_hash, policy_sha256=policy_hash, risk_inputs=audit))
         db.execute("UPDATE live_books SET mark=?,observed=?,defensive=? WHERE workspace=?",
                    (price,end.isoformat(),int(defensive),workspace))
-        db.execute("UPDATE accounts SET peak_paise=? WHERE workspace=?", (peak,workspace))
+        mark_changed = (book["observed"] != end.isoformat() or book["mark"] != price or
+                        bool(book["defensive"]) != bool(defensive) or book["peak_paise"] != peak)
         status = "pending" if all(checks.values()) else "rejected"
-        committed = paper.instant(storage.now())
-        _bar(policy, bar, committed)
-        current_policy, current_hash = market._read_file(policy_path)
-        _grant(current_policy, committed)
-        _check(current_hash == policy_hash and version == _policy(), "Execution authority changed during processing")
+        committed = _recheck_delivery(policy_path, policy_hash, bar)
+        _check(version == _policy(), "Active paper policy changed during processing")
+        if mark_changed:
+            db.execute("UPDATE accounts SET peak_paise=?,version=version+1 WHERE workspace=?", (peak, workspace))
         if not old:
             if qty == 0:
                 status, side = "no_action", "none"
             _check(committed < close, "No remaining session for a new order")
             db.execute("INSERT INTO live_orders(id,workspace,run_id,revision,side,quantity,status,created,expiry,"
                        "approval_policy,checks,approval_checks,approval_evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                       (order_id,workspace,run_id,revision,side,qty,status,committed.isoformat(),close.isoformat(),
+                       (order_id,workspace,canonical_run,revision,side,qty,status,committed.isoformat(),close.isoformat(),
                         version,json.dumps(checks),json.dumps(checks),evidence))
         else:
             # A completed one-minute bar must start after submission. The same minute
@@ -274,7 +300,8 @@ def process(run_id):
                 db.execute("UPDATE live_books SET quantity=?,basis=?,defensive=? WHERE workspace=?",
                            (holding+quantity_delta,basis,int(defensive or nav_after*100 <= peak*92),workspace))
                 db.execute("INSERT INTO live_fills VALUES(?,?,?,?,?,?,?,?)",
-                           (order_id,end.isoformat(),end.date().isoformat(),quantity_delta,fill_price,fee,delta,book["version"]+1))
+                           (order_id,end.isoformat(),end.date().isoformat(),quantity_delta,fill_price,fee,delta,
+                            book["version"] + int(mark_changed) + 1))
                 status = "filled"
             db.execute("UPDATE live_orders SET status=?,checks=?,execution_policy=?,execution_evidence=? WHERE id=?",
                        (status,json.dumps(checks),version,evidence,order_id))
@@ -301,6 +328,7 @@ def _mark_account(workspace, reset_reason=None):
         _check(coverage_start <= prev <= end, "Action or valuation reconciliation required")
         _observe(db,workspace,end,bar)
         changed, reason = _actions(db,workspace,state,bar,coverage_start,end)
+        committed = _recheck_delivery(policy_path, policy_hash, bar)
         if changed:
             db.execute("UPDATE live_orders SET status=?,execution_evidence=? WHERE workspace=? AND status='pending'",
                        ("halted" if reason else "cancelled",json.dumps(bar),workspace))
@@ -314,12 +342,8 @@ def _mark_account(workspace, reset_reason=None):
         if reset_reason:
             _check(nav*100 > peak*92, "Drawdown remains above the defensive trigger")
             db.execute("INSERT INTO live_resets VALUES(?,?,?,?,?)",
-                       (workspace,end.isoformat(),now.isoformat(),reset_reason,_policy()))
+                       (workspace,end.isoformat(),committed.isoformat(),reset_reason,_policy()))
             defensive = False
-        current_policy, current_hash = market._read_file(policy_path)
-        committed = paper.instant(storage.now())
-        _bar(current_policy,bar,committed)
-        _check(current_hash == policy_hash, "Execution authority changed during processing")
         if changed or end != prev or bool(state["defensive"]) != defensive or peak != state["peak_paise"] or reset_reason:
             db.execute("UPDATE live_books SET defensive=?,mark=?,observed=? WHERE workspace=?",
                        (int(defensive),bar["close_paise"],end.isoformat(),workspace))
@@ -345,10 +369,18 @@ def snapshot(workspace):
             db.execute("BEGIN")
         a = db.execute("SELECT a.*,b.quantity,b.mark,b.basis,b.observed,b.defensive,b.halt_reason FROM accounts a "
                        "LEFT JOIN live_books b ON a.workspace=b.workspace WHERE a.workspace=?", (workspace,)).fetchone()
-        orders = [dict(r, symbol="INFY", checks=json.loads(r["checks"]),
-                       approval_checks=json.loads(r["approval_checks"] or r["checks"])) for r in db.execute(
-            "SELECT id,side,quantity,status,created,expiry,approval_policy,execution_policy,checks,approval_checks FROM live_orders "
-            "WHERE workspace=? ORDER BY created,id", (workspace,))]
+        orders = []
+        for row in db.execute(
+            "SELECT id,side,quantity,status,created,expiry,approval_policy,execution_policy,checks,approval_checks,"
+            "approval_evidence,execution_evidence FROM live_orders WHERE workspace=? ORDER BY created,id", (workspace,)
+        ):
+            order = dict(row, symbol="INFY", checks=json.loads(row["checks"]),
+                         approval_checks=json.loads(row["approval_checks"] or row["checks"]))
+            for stage in ("approval", "execution"):
+                evidence = json.loads(order.pop(stage + "_evidence") or "{}")
+                if evidence.get("risk_inputs"):
+                    order[stage + "_risk_inputs"] = evidence["risk_inputs"]
+            orders.append(order)
         events = [dict(r) for r in db.execute("SELECT event_id,effective,result FROM live_action_history WHERE workspace=? "
                                               "ORDER BY effective,event_id",(workspace,))]
         exceptions = [dict(r) for r in db.execute("SELECT event_id,recorded_at,reason FROM live_action_exceptions "

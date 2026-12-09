@@ -114,7 +114,7 @@ def _calendar(calendar, now, produced):
     latest = completed[-1]
     _require(calendar["latest_completed_session"] == latest, "Incorrect latest completed session")
     target = sessions[len(completed) + 19]
-    return sessions, latest, closes[latest], available, closes[target]
+    return sessions, latest, closes[latest], available, closes[sessions[len(completed)]], closes[target]
 
 
 def _snapshot(policy, bundle, sha, now):
@@ -127,7 +127,7 @@ def _snapshot(policy, bundle, sha, now):
     cal = bundle["calendar"]
     for record in (cal, bundle["stock"], bundle["benchmark"]):
         _source(record, policy["source_host"])
-    sessions, latest, close, calendar_available, maturity_close = _calendar(cal, now, produced)
+    sessions, latest, close, calendar_available, next_close, maturity_close = _calendar(cal, now, produced)
     recipients = sorted(set(policy.get("model_recipients", []))) if "external_model_processing" in policy["uses"] else []
     common = dict(fixture=False, provider=policy["provider"], agreement_ref=policy["agreement_ref"],
                   market_rights_schema="market-rights-v1", source_host=policy["source_host"],
@@ -169,7 +169,8 @@ def _snapshot(policy, bundle, sha, now):
     result.append(evidence("calendar", cal, title="NSE equities session calendar",
         text=f"The {cal['version']} equities calendar identifies {latest} as the latest completed session.",
         observed_at=_stamp(calendar_available), available_at=_stamp(calendar_available), sessions=sessions,
-        latest_completed_session=latest, calendar_version=cal["version"], maturity_close_at=_stamp(maturity_close)))
+        latest_completed_session=latest, calendar_version=cal["version"], next_session_close_at=_stamp(next_close),
+        maturity_close_at=_stamp(maturity_close)))
     return result
 
 
