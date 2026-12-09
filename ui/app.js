@@ -1,0 +1,926 @@
+"use strict";
+const screen = document.querySelector("#screen");
+const notice = document.querySelector("#notice");
+const state = {
+  run: null,
+  parent: null,
+  portfolio: null,
+  runs: [],
+  busy: true,
+  page: "research",
+};
+const fmtTime = (value) => {
+  if (!value) return "Time unavailable";
+  const date = new Date(value);
+  return Number.isNaN(+date)
+    ? String(value)
+    : new Intl.DateTimeFormat("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Asia/Kolkata",
+      }).format(date) + " IST";
+};
+const label = (value) => String(value ?? "").replaceAll("_", " ");
+const pct = (n) =>
+  Number.isFinite(n)
+    ? new Intl.NumberFormat("en-IN", {
+        style: "percent",
+        maximumFractionDigits: 1,
+      }).format(n)
+    : "Unavailable";
+const inr = (n) =>
+  Number.isFinite(n)
+    ? new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: 2,
+      }).format(n)
+    : "Unavailable";
+const arr = (x) => (Array.isArray(x) ? x : []);
+function el(tag, cls, ...children) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  node.append(
+    ...children.flat(Infinity).filter((x) => x !== null && x !== undefined),
+  );
+  return node;
+}
+const p = (text) => el("p", "", text);
+const small = (text) => el("p", "small", text);
+const over = (text) => el("div", "overline", text);
+const tag = (text, warn = false) =>
+  el("span", "tag" + (warn ? " warn" : ""), label(text));
+const section = (title, extra) =>
+  el("div", "section-title", el("h2", "", title), extra);
+const panel = (...nodes) => el("article", "panel", ...nodes);
+function button(title, fn, primary = false) {
+  const b = el("button", primary ? "primary" : "", title);
+  b.type = "button";
+  b.disabled = state.busy;
+  b.addEventListener("click", fn);
+  return b;
+}
+function link(title, href, cls = "") {
+  const a = el("a", cls, title);
+  a.href = href;
+  return a;
+}
+function noticeText(text) {
+  notice.replaceChildren(...(text ? [el("div", "notice-text", text)] : []));
+}
+async function request(path, body) {
+  const options = {
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+  };
+  if (body)
+    Object.assign(options, {
+      method: "POST",
+      headers: { ...options.headers, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const res = await fetch(path, options);
+  const data = await res.json().catch(() => null);
+  if (!res.ok)
+    throw new Error(
+      typeof data?.error === "string"
+        ? data.error
+        : "Request failed (" + res.status + ").",
+    );
+  if (!data || typeof data !== "object")
+    throw new Error("The desk returned an unreadable response.");
+  return data;
+}
+async function busy(message, fn) {
+  if (state.busy) return;
+  state.busy = true;
+  screen
+    .querySelectorAll("button, select, input, textarea")
+    .forEach((n) => (n.disabled = true));
+  noticeText(message);
+  try {
+    await fn();
+    noticeText("");
+  } catch (e) {
+    noticeText(e.message || "Request failed.");
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+function viewLink(title, page, primary = false) {
+  return link(title, "#" + page, "button" + (primary ? " primary" : ""));
+}
+async function loadRun(run) {
+  if (!run?.id)
+    throw new Error("The desk returned a run without an identifier.");
+  state.run = run;
+  state.parent = null;
+  state.portfolio = null;
+  sessionStorage.setItem("pramaan.run", run.id);
+  state.runs = [run, ...state.runs.filter((x) => x.id !== run.id)].slice(0, 25);
+  if (run.parent_id)
+    state.parent = await request(
+      "/api/runs/" + encodeURIComponent(run.parent_id),
+    );
+}
+function startRun(mode) {
+  busy(
+    "Collecting " +
+      (mode === "live" ? "live sources" : "the fixture snapshot") +
+      " and running the desk…",
+    async () => {
+      await loadRun(await request("/api/runs", { mode }));
+      location.hash = "research";
+    },
+  );
+}
+function runTag() {
+  const r = state.run;
+  if (!r) return null;
+  const mode =
+    r.origin_mode && r.origin_mode !== r.mode
+      ? r.mode + " · " + r.origin_mode + " baseline"
+      : r.mode;
+  return tag(mode, r.mode !== "live");
+}
+function heading(kicker, name, sub, actions) {
+  return el(
+    "div",
+    "title-row",
+    el("div", "", over(kicker), el("h1", "", name), sub),
+    actions,
+  );
+}
+function runMeta() {
+  const r = state.run;
+  return r
+    ? el(
+        "div",
+        "meta",
+        runTag(),
+        el("span", "", label(r.status)),
+        el("span", "", fmtTime(r.created_at)),
+      )
+    : small("No research run selected.");
+}
+function evidenceLinks(ids) {
+  const links = el("div", "links");
+  for (const id of arr(ids)) {
+    const item = arr(state.run?.items).find((x) => x.id === id);
+    if (!item) continue;
+    links.append(
+      button(item.title || id, () => {
+        location.hash = "research";
+        queueMicrotask(() => showEvidence(id));
+        setTimeout(() => showEvidence(id), 40);
+      }),
+    );
+  }
+  return links;
+}
+function showEvidence(id) {
+  const node = Array.from(screen.querySelectorAll(".evidence")).find(
+    (n) => n.dataset.itemId === id,
+  );
+  if (node) {
+    node.open = true;
+    node.scrollIntoView({ block: "center" });
+    node.querySelector("summary").focus({ preventScroll: true });
+  }
+}
+function evidenceItem(item) {
+  const node = el("details", "evidence");
+  node.dataset.itemId = item.id;
+  const detail = el(
+    "div",
+    "detail",
+    el(
+      "div",
+      "meta",
+      tag(item.kind),
+      item.fixture ? tag("synthetic fixture", true) : null,
+      fmtTime(item.observed_at),
+    ),
+    el("blockquote", "", item.text || "No passage available."),
+    small(item.locator || "Locator unavailable."),
+    item.source_excerpt
+      ? audit(
+          "Original source record",
+          el("blockquote", "", item.source_excerpt),
+        )
+      : null,
+    item.published_at
+      ? small("First published · " + fmtTime(item.published_at))
+      : null,
+    item.retrieved_at
+      ? small("Retrieved · " + fmtTime(item.retrieved_at))
+      : null,
+    item.attribution
+      ? small((item.publisher ? item.publisher + " · " : "") + item.attribution)
+      : null,
+    item.attribution
+      ? link(
+          "Open Government Licence v3.0 ↗",
+          "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+        )
+      : null,
+  );
+  try {
+    const url = new URL(item.url);
+    if (["https:", "http:"].includes(url.protocol)) {
+      const a = link("Open source ↗", url.href);
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      detail.append(a);
+    }
+  } catch {}
+  node.append(el("summary", "", item.title || "Evidence record"), detail);
+  return node;
+}
+function audit(title, ...nodes) {
+  return el(
+    "details",
+    "audit",
+    el("summary", "", title),
+    el("div", "detail", ...nodes),
+  );
+}
+function valueNode(v) {
+  if (v === null || v === undefined) return "Unavailable";
+  if (Array.isArray(v))
+    return v.length
+      ? el(
+          "ul",
+          "",
+          v.map((x) => el("li", "", valueNode(x))),
+        )
+      : "None recorded";
+  if (typeof v === "object") {
+    const d = el("dl", "kv");
+    for (const [k, x] of Object.entries(v))
+      d.append(el("dt", "", label(k)), el("dd", "", valueNode(x)));
+    return d;
+  }
+  return String(v);
+}
+function historySelect() {
+  if (!state.runs.length) return null;
+  const sel = el("select");
+  sel.setAttribute("aria-label", "Open a saved run");
+  const prompt = el("option", "", "Saved runs");
+  prompt.value = "";
+  sel.append(prompt);
+  for (const r of state.runs) {
+    const op = el(
+      "option",
+      "",
+      label(r.mode) + " · " + fmtTime(r.created_at) + " · " + r.id.slice(0, 8),
+    );
+    op.value = r.id;
+    sel.append(op);
+  }
+  sel.onchange = () => {
+    if (sel.value)
+      busy("Opening saved run…", async () =>
+        loadRun(await request("/api/runs/" + encodeURIComponent(sel.value))),
+      );
+  };
+  return sel;
+}
+function research() {
+  const r = state.run;
+  const head = heading(
+    "Company research  /  NSE · INFY",
+    "Infosys",
+    runMeta(),
+    el(
+      "div",
+      "actions",
+      historySelect(),
+      button("Run fixture", () => startRun("fixture")),
+      button("Refresh live research", () => startRun("live"), true),
+    ),
+  );
+  if (!r)
+    return [
+      head,
+      el(
+        "div",
+        "empty",
+        state.busy
+          ? "Opening the research desk…"
+          : "Start a research run to inspect a company dossier.",
+      ),
+    ];
+  const res = r.result || {},
+    j = res.judge || {},
+    f = res.forecast || {},
+    risk = res.risk || {};
+  const prob = Number.isFinite(f.p_outperform)
+    ? pct(f.p_outperform)
+    : "Withheld";
+  const track = el("div", "track");
+  if (Number.isFinite(f.p_outperform)) {
+    const fill = el("span");
+    fill.style.width = Math.max(0, Math.min(1, f.p_outperform)) * 100 + "%";
+    track.append(fill);
+  }
+  const forecast = el(
+    "article",
+    "forecast",
+    over("Forecast · 20 NSE sessions"),
+    el("div", "prob", prob),
+    p("Chance of outperforming the NIFTY 50"),
+    track,
+    small(f.reason || "The forecast is unavailable."),
+    small("Method · " + label(f.method || "unavailable")),
+    f.expected_maturity
+      ? small("Resolves " + f.expected_maturity + " · " + label(f.validation))
+      : null,
+  );
+  const claims = arr(res.claims).map((c) =>
+    el(
+      "li",
+      "record",
+      tag(c.type),
+      p(c.text),
+      c.calculation
+        ? audit("Reproduce calculation", valueNode(c.calculation))
+        : null,
+      evidenceLinks(c.evidence_ids || [c.evidence_id]),
+    ),
+  );
+  const supported = arr(res.claims);
+  const findRecent = (kind) =>
+    arr(r.items)
+      .filter((i) => i.kind === kind)
+      .sort((a, b) => b.observed_at.localeCompare(a.observed_at))[0];
+  const keyClaims = [
+    supported.find((c) => c.calculation),
+    ...["filing", "price"].map((kind) =>
+      supported.find((c) => c.evidence_id === findRecent(kind)?.id),
+    ),
+  ].filter(Boolean);
+  const analysts = arr(res.analysts).map((a) =>
+    panel(
+      over(a.role),
+      el("h3", "", a.position),
+      small(a.objection),
+      evidenceLinks(a.evidence_ids),
+    ),
+  );
+  const dossier = arr(res.dossier).map((d) =>
+    el(
+      "li",
+      "record",
+      el("strong", "", label(d.topic)),
+      el("div", "meta", tag(d.status)),
+      evidenceLinks(d.evidence_ids),
+    ),
+  );
+  return [
+    head,
+    r.error
+      ? el(
+          "div",
+          "notice-text",
+          "Research could not finish · " + label(r.error.code),
+        )
+      : null,
+    arr(r.source_issues).length
+      ? panel(
+          over("Source coverage"),
+          el(
+            "ul",
+            "",
+            r.source_issues.map((issue) => el("li", "", issue)),
+          ),
+        )
+      : null,
+    res.scenario_premise
+      ? el(
+          "div",
+          "notice-text",
+          "Hypothetical premise · " + res.scenario_premise,
+        )
+      : null,
+    el(
+      "div",
+      "split",
+      el(
+        "article",
+        "hero",
+        over("Desk thesis"),
+        el("h2", "", j.thesis || "A thesis is unavailable for this run."),
+        viewLink("Challenge this thesis →", "challenge"),
+      ),
+      forecast,
+    ),
+    section("Reading the thesis"),
+    el(
+      "div",
+      "grid",
+      panel(
+        over("Strongest objection"),
+        p(j.objection || "No objection recorded."),
+      ),
+      panel(
+        over("What would change the view"),
+        p(j.change_condition || "No change condition recorded."),
+      ),
+      panel(
+        over("Paper decision"),
+        el("h3", "", label(risk.action || "Unavailable")),
+        p(risk.reason || "No proposal recorded."),
+      ),
+    ),
+    keyClaims.length
+      ? [
+          section("Key evidence"),
+          el(
+            "div",
+            "grid",
+            keyClaims.map((c) =>
+              panel(
+                over(label(c.type)),
+                p(c.text),
+                evidenceLinks(c.evidence_ids || [c.evidence_id]),
+              ),
+            ),
+          ),
+        ]
+      : null,
+    section(
+      "Evidence notebook",
+      el("span", "small", arr(r.items).length + " source records"),
+    ),
+    arr(r.items).length
+      ? arr(r.items).map(evidenceItem)
+      : el("div", "empty", "No source records in this run."),
+    section(
+      "Analyst perspectives",
+      el("span", "small", label(res.model_status)),
+    ),
+    analysts.length
+      ? el("div", "grid", analysts)
+      : el("div", "empty", "No analyst outputs are available."),
+    section("Research audit"),
+    audit(
+      "Published claims",
+      claims.length
+        ? el("ul", "item-list", claims)
+        : small("No published claims."),
+    ),
+    audit(
+      "Dossier coverage",
+      dossier.length
+        ? el("ul", "item-list", dossier)
+        : small("Coverage unavailable."),
+    ),
+    audit(
+      "Cross-examination",
+      arr(res.cross_examination).map((a) =>
+        el(
+          "div",
+          "record",
+          el("strong", "", a.role),
+          p(a.response),
+          evidenceLinks(a.evidence_ids),
+        ),
+      ),
+    ),
+    audit("Forecast assumptions and contract", valueNode(f)),
+    res.scoreboard
+      ? audit("Forecast scoreboard", valueNode(res.scoreboard))
+      : null,
+    audit(
+      "Run details and limitations",
+      valueNode({
+        run_id: r.id,
+        mode: r.mode,
+        status: r.status,
+        created_at: r.created_at,
+        model_status: res.model_status,
+        knowledge_cutoff: r.knowledge_cutoff,
+        events: r.events,
+        error: r.error,
+        limitations: res.limitations,
+      }),
+    ),
+  ];
+}
+function ledgerTable(columns, rows, fallback) {
+  if (!rows.length) return el("div", "empty", fallback);
+  const heading = el(
+    "tr",
+    "",
+    columns.map((col) => el("th", "", col)),
+  );
+  return el(
+    "div",
+    "table-box",
+    el(
+      "table",
+      "",
+      el("thead", "", heading),
+      el(
+        "tbody",
+        "",
+        rows.map((row) =>
+          el(
+            "tr",
+            "",
+            row.map((value) => el("td", "", value)),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+function portfolio() {
+  const a = state.portfolio;
+  const head = heading(
+    "Paper account",
+    "Paper portfolio",
+    el(
+      "div",
+      "meta",
+      tag(
+        state.run?.mode === "fixture"
+          ? "Isolated fixture account"
+          : state.run?.parent_id
+            ? "Comparison proposal only"
+            : "Live paper account",
+        state.run?.mode !== "live",
+      ),
+      "Virtual holdings and order history",
+    ),
+    button("Refresh account", () =>
+      busy("Reading the paper account…", fetchPortfolio),
+    ),
+  );
+  if (!a)
+    return [
+      head,
+      el(
+        "div",
+        "empty",
+        state.busy
+          ? "Opening the paper account…"
+          : "Account data is unavailable.",
+      ),
+    ];
+  const orders = arr(a.orders),
+    positions = arr(a.positions);
+  const list = (records, fallback) =>
+    records.length
+      ? panel(records.map((o) => el("div", "record", valueNode(o))))
+      : el("div", "empty", fallback);
+  return [
+    head,
+    el(
+      "div",
+      "grid",
+      panel(over("Available cash"), el("div", "prob", inr(a.cash_inr))),
+      panel(
+        over("Open positions"),
+        el("div", "prob", String(positions.length)),
+      ),
+      panel(over("Recorded orders"), el("div", "prob", String(orders.length))),
+    ),
+    section("Holdings"),
+    ledgerTable(
+      ["Instrument", "Shares", "Marked price", "Market value"],
+      positions.map((position) => [
+        position.symbol,
+        position.quantity,
+        inr(position.price_inr),
+        inr(position.quantity * position.price_inr),
+      ]),
+      "The account currently holds no positions.",
+    ),
+    section("Order ledger"),
+    ledgerTable(
+      ["Order", "Shares", "Status", "Created"],
+      orders.map((order) => [
+        label(order.side) + " · " + order.symbol,
+        order.quantity,
+        tag(order.status),
+        fmtTime(order.created),
+      ]),
+      "No paper orders recorded.",
+    ),
+    orders.map((order) =>
+      audit("Order checks · " + order.id, valueNode(order.checks)),
+    ),
+    a.ledger
+      ? [
+          section("Paper fills"),
+          list(
+            arr(a.ledger).map((entry) => ({
+              shares: entry.quantity_delta,
+              execution_price: inr(entry.price / 100),
+              fee: inr(entry.fee / 100),
+              cash_change: inr(entry.cash_delta / 100),
+              observation_time: fmtTime(entry.observed),
+              order_id: entry.order_id,
+            })),
+            "No fills recorded.",
+          ),
+        ]
+      : null,
+    a.stress_loss_inr
+      ? [
+          section(
+            "Modeled stress loss",
+            tag(a.status || "Risk state unavailable"),
+          ),
+          panel(
+            valueNode(
+              Object.fromEntries(
+                Object.entries(a.stress_loss_inr).map(([name, v]) => [
+                  name,
+                  inr(v),
+                ]),
+              ),
+            ),
+          ),
+        ]
+      : null,
+    a.checks ? [section("Risk checks"), panel(valueNode(a.checks))] : null,
+    state.run
+      ? [
+          section("Selected run proposal", runTag()),
+          panel(
+            over(label(state.run.result?.risk?.action || "Unavailable")),
+            p(state.run.result?.risk?.reason || "No proposal recorded."),
+            viewLink("Open research", "research"),
+          ),
+        ]
+      : null,
+  ];
+}
+const methods = {
+  evidence: "Add evidence text",
+  url: "Check a source URL",
+  pdf: "Upload a PDF",
+  hypothetical: "Run a hypothetical scenario",
+  remove: "Compare without a source",
+};
+const draft = { kind: "evidence", text: "", file: null };
+function changeView() {
+  const r = state.run,
+    parent = state.parent;
+  if (!r?.parent_id) return null;
+  const diff = r.changes;
+  const comparison = (title, base, current) =>
+    panel(
+      over(title),
+      el(
+        "div",
+        "compare",
+        [
+          ["Saved baseline", base],
+          ["Challenge run", current],
+        ].map(([t, v]) => el("div", "", small(t), p(v ?? "Unavailable"))),
+      ),
+    );
+  return [
+    section("Change report", runTag()),
+    small("Compared with saved run " + r.parent_id),
+    r.challenge
+      ? panel(
+          over("Evidence decision"),
+          el("h3", "", label(r.challenge.decision)),
+          p(r.challenge.text),
+          small("Submission channel · " + label(r.challenge.kind)),
+          r.challenge.kind === "pdf" ? small(r.challenge.completeness) : null,
+        )
+      : null,
+    r.reused_decision
+      ? small(
+          "The item added no admitted evidence. The saved decision was reused.",
+        )
+      : null,
+    diff
+      ? audit(
+          "Recorded differences",
+          Object.keys(diff).length
+            ? valueNode(diff)
+            : small(
+                "Claims, thesis, forecast and paper decision were unchanged.",
+              ),
+        )
+      : null,
+    parent
+      ? el(
+          "div",
+          "grid",
+          comparison(
+            "Desk thesis",
+            parent.result?.judge?.thesis,
+            r.result?.judge?.thesis,
+          ),
+          comparison(
+            "Probability",
+            pct(parent.result?.forecast?.p_outperform),
+            pct(r.result?.forecast?.p_outperform),
+          ),
+          comparison(
+            "Paper decision",
+            parent.result?.risk?.reason,
+            r.result?.risk?.reason,
+          ),
+        )
+      : null,
+    viewLink("Inspect resulting research →", "research"),
+  ];
+}
+function challenge() {
+  const r = state.run;
+  const head = heading(
+    "Research workbench",
+    "Challenge this thesis",
+    runMeta(),
+    viewLink("Open research", "research"),
+  );
+  if (!r)
+    return [
+      head,
+      el("div", "empty", "Open a research run to create a comparison."),
+    ];
+  const form = el("form", "panel");
+  const method = el("select");
+  for (const [k, v] of Object.entries(methods)) {
+    const op = el("option", "", v);
+    op.value = k;
+    method.append(op);
+  }
+  method.value = draft.kind;
+  const fields = el("div");
+  let getInput;
+  const inputField = (title, input) =>
+    el("label", "field", el("span", "", title), input);
+  function fieldsFor() {
+    fields.replaceChildren();
+    const k = method.value;
+    if (k === "remove") {
+      const input = el("select");
+      for (const i of arr(r.items)) {
+        const op = el("option", "", i.title);
+        op.value = i.id;
+        input.append(op);
+      }
+      getInput = async () => input.value;
+      fields.append(inputField("Source to exclude", input));
+    } else if (k === "pdf") {
+      const input = el("input");
+      input.type = "file";
+      input.accept = "application/pdf";
+      input.required = !draft.file;
+      input.onchange = () => {
+        draft.file = input.files[0];
+      };
+      getInput = async () => {
+        const file = draft.file;
+        if (!file) throw new Error("Choose a PDF.");
+        if (file.size > 1024 * 1024)
+          throw new Error("Choose a PDF under 1 MiB.");
+        return new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result).split(",")[1]);
+          fr.onerror = () => reject(new Error("Could not read the PDF."));
+          fr.readAsDataURL(file);
+        });
+      };
+      fields.append(inputField("PDF document (up to 1 MiB)", input));
+      if (draft.file) fields.append(small(draft.file.name));
+    } else {
+      const input = el(k === "url" ? "input" : "textarea");
+      if (k === "url") input.type = "url";
+      input.required = true;
+      input.maxLength = 12000;
+      input.value = draft.text;
+      input.oninput = () => {
+        draft.text = input.value;
+      };
+      getInput = async () => input.value.trim();
+      fields.append(
+        inputField(
+          k === "url"
+            ? "Public source URL"
+            : k === "hypothetical"
+              ? "Assumption to test"
+              : "Evidence to verify",
+          input,
+        ),
+      );
+      if (
+        k === "hypothetical" &&
+        (r.mode === "fixture" || r.origin_mode === "fixture")
+      )
+        fields.append(
+          small(
+            "For a numeric fixture comparison, enter a shift such as “stock return -5 percentage points”.",
+          ),
+        );
+    }
+  }
+  method.onchange = () => {
+    draft.kind = method.value;
+    draft.text = "";
+    draft.file = null;
+    fieldsFor();
+  };
+  fieldsFor();
+  const submit = el("button", "primary", "Compare with saved run →");
+  submit.type = "submit";
+  submit.disabled = state.busy;
+  form.append(inputField("Comparison type", method), fields, submit);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy("Checking the input and recalculating the comparison…", async () => {
+      const text = await getInput();
+      if (!text) throw new Error("Provide an item to compare.");
+      await loadRun(
+        await request("/api/runs/" + encodeURIComponent(r.id) + "/challenge", {
+          kind: method.value,
+          text,
+        }),
+      );
+      draft.text = "";
+      draft.file = null;
+    });
+  };
+  return [
+    head,
+    el(
+      "div",
+      "split",
+      form,
+      panel(
+        over("Saved baseline"),
+        el("h3", "", r.result?.judge?.thesis || "Thesis unavailable"),
+        small(
+          "A comparison uses this saved research snapshot. A hypothetical premise stays on its own branch.",
+        ),
+      ),
+    ),
+    changeView(),
+  ];
+}
+function render() {
+  state.page = ["research", "challenge", "portfolio"].includes(
+    location.hash.slice(1),
+  )
+    ? location.hash.slice(1)
+    : "research";
+  document.querySelectorAll("nav a").forEach((a) => {
+    if (a.hash === "#" + state.page) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  screen.replaceChildren(
+    ...{ research, challenge, portfolio }
+      [state.page]()
+      .flat(Infinity)
+      .filter(Boolean),
+  );
+}
+async function fetchPortfolio() {
+  const query =
+    state.run && state.run.mode !== "live"
+      ? "?run_id=" + encodeURIComponent(state.run.id)
+      : "";
+  state.portfolio = await request("/api/portfolio" + query);
+}
+window.addEventListener("hashchange", () => {
+  render();
+  window.scrollTo(0, 0);
+  if (state.page === "portfolio" && !state.portfolio && !state.busy)
+    busy("Opening the paper account…", fetchPortfolio);
+});
+async function init() {
+  render();
+  try {
+    const status = await request("/api/status");
+    state.runs = arr(status.runs);
+    const id = sessionStorage.getItem("pramaan.run");
+    if (id) {
+      try {
+        await loadRun(await request("/api/runs/" + encodeURIComponent(id)));
+      } catch {
+        sessionStorage.removeItem("pramaan.run");
+      }
+    }
+    if (!state.run)
+      await loadRun(await request("/api/runs", { mode: "fixture" }));
+    if (location.hash === "#portfolio") await fetchPortfolio();
+  } catch (e) {
+    noticeText(e.message);
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+init();

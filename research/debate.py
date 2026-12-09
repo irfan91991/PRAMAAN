@@ -1,0 +1,108 @@
+"""Analysts and judge select evidenced arguments. Free-form model text cannot create facts."""
+from .forecast import number
+
+ROLES = {
+    "Business analyst": (("filing",), (
+        ("The reported results provide a starting point for judging demand.", "A single result cannot establish repeatable growth.", "Compare recurring revenue and cash conversion across periods."),
+        ("I would wait for evidence that earnings translate into cash.", "Working capital and one-off items can distort a headline result.", "Revisit after comparable cash-flow and earnings figures are available."))),
+    "Skeptical analyst": (("filing", "valuation"), (
+        ("The case depends on the price paid for future earnings.", "Better results can already be reflected in the share price.", "Revisit when comparable valuation and earnings assumptions can be checked."),
+        ("A forecast based on one reporting period has a weak foundation.", "A short history can conceal reversals or accounting changes.", "Check a comparable earlier period and the reporting basis."))),
+    "Market analyst": (("price", "benchmark", "quote", "market", "news", "sentiment"), (
+        ("A market-wide move could explain a change in the share price.", "A single close cannot separate company news from index movement.", "Compare aligned company and benchmark returns over several sessions."),
+        ("Recent coverage can identify questions for further research.", "Headline tone alone cannot establish a change in earnings.", "Check whether reported news is supported by a filing or an independent observation."))),
+}
+OUTCOME_TEMPLATES = (
+    ("Demand strengthens and the earnings outlook improves relative to the benchmark.", 0.07, 0.02),
+    ("Company and index prices appreciate at the same rate.", 0.015, 0.015),
+    ("Weaker demand compresses the stock valuation while the benchmark holds up.", -0.05, 0.0),
+)
+
+
+def select_index(raw, key, size):
+    value = raw[key]
+    if type(value) is not int or value < 0 or value >= size:
+        raise ValueError("Unknown choice")
+    return value
+
+
+def debate(items, scenario, model):
+    analysts = []
+    cross = []
+    for role, (kinds, choices) in ROLES.items():
+        relevant = [i for i in items if i["kind"] in kinds]
+        if relevant and all(i["kind"] in {"news", "sentiment"} for i in relevant):
+            choices = choices[1:]
+        if not relevant:
+            gaps = ("Evidence is missing for this lens.", "This snapshot cannot support a view from this lens.")
+            selection = (model.select(role, f"As {role}, communicate the missing coverage. Select one of the two "
+                                      'approved descriptions. Return {"choice":zero-based index}.', {"choices": gaps},
+                                      lambda result: select_index(result, "choice", len(gaps))) if model else 0)
+            analysts.append({"role": role, "position": gaps[selection],
+                             "objection": "The position cannot be tested with this snapshot.",
+                             "change_condition": "Add a source relevant to this lens.", "evidence_ids": []})
+            continue
+
+        def validate(result):
+            index = select_index(result, "choice", len(choices))
+            ids = result["evidence_ids"]
+            if not isinstance(ids, list) or not 1 <= len(ids) <= 4 or not set(ids) <= {i["id"] for i in relevant}:
+                raise ValueError("Invalid evidence references")
+            return index, list(dict.fromkeys(ids))
+
+        prompt = {"choices": [c[0] for c in choices], "evidence": relevant, "hypothetical": scenario}
+        if model:
+            index, ids = model.select(role, f"As {role}, select the most defensible inference using your lens. "
+                                      'Return {"choice":zero-based index,"evidence_ids":[relevant source IDs]}.',
+                                      prompt, validate)
+        else:
+            index, ids = 0, [i["id"] for i in relevant[:2]]
+        position, objection, change = choices[index]
+        analysts.append({"role": role, "position": position, "objection": objection, "change_condition": change,
+                         "evidence_ids": ids})
+    for role in ROLES:
+        peers = [a for a in analysts if a["role"] != role]
+        index = (model.select("Cross-examination by " + role,
+                             f"As {role}, select the peer objection that most weakens your first pass. "
+                             'Return {"peer":zero-based index}.', {"peers": peers, "own": next(
+                                 a for a in analysts if a["role"] == role)},
+                             lambda result: select_index(result, "peer", len(peers))) if model else 0)
+        peer = peers[index]
+        cross.append({"role": role, "responding_to": peer["role"], "response": peer["objection"] + " " + peer["change_condition"],
+                      "evidence_ids": peer["evidence_ids"]})
+    supported = [a for a in analysts if a["evidence_ids"]]
+    if not supported:
+        raise ValueError("No supported analyst arguments")
+
+    def judge_selection(result):
+        lead = select_index(result, "lead", len(supported))
+        opposition = select_index(result, "objection", len(analysts))
+        if analysts[opposition]["role"] == supported[lead]["role"]:
+            raise ValueError("Select a different analyst for the opposing case")
+        weights = result["weights"]
+        if not isinstance(weights, list) or len(weights) != len(OUTCOME_TEMPLATES):
+            raise ValueError("Invalid scenario weights")
+        values = [number(value) for value in weights]
+        if min(values) < 0 or max(values) > 1 or abs(sum(values) - 1) > number(1e-10):
+            raise ValueError("Invalid scenario weights")
+        return lead, opposition, weights
+
+    if model:
+        lead, opposition, weights = model.select("Synthesis judge",
+            "Choose the best-supported argument, a different analyst's strongest objection, and judgmental weights "
+            "for the three mutually exclusive future outcomes. Consider the branch premise only when explicitly supplied. "
+            'Return {"lead":index into supported,"objection":index into analysts,"weights":[three fractions summing to one]}.',
+            {"supported": supported, "analysts": analysts, "cross_examination": cross,
+             "outcomes": OUTCOME_TEMPLATES, "hypothetical": scenario}, judge_selection)
+    else:
+        lead = 0
+        opposition = next(i for i, a in enumerate(analysts) if a["role"] != supported[lead]["role"])
+        weights = [.55, .15, .30]
+    chosen, contrary = supported[lead], analysts[opposition]
+    ids = list(dict.fromkeys(chosen["evidence_ids"] + contrary["evidence_ids"]))
+    judge = {"thesis": chosen["position"], "objection": contrary["objection"],
+             "change_condition": contrary["change_condition"], "evidence_ids": ids,
+             "lead_role": chosen["role"], "opposing_role": contrary["role"]}
+    outcomes = [{"assumption": t[0], "stock_return": t[1], "benchmark_return": t[2],
+                 "horizon_sessions": 20, "weight": w, "evidence_ids": ids} for t, w in zip(OUTCOME_TEMPLATES, weights)]
+    return analysts, cross, judge, outcomes
