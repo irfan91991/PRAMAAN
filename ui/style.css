@@ -176,6 +176,8 @@ h3 {
 }
 .actions {
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 button,
 .button,
@@ -295,6 +297,16 @@ summary:focus-visible,
   font: 400 clamp(42px, 5vw, 65px)/1.2 var(--serif);
   letter-spacing: -0.06em;
   margin: 12px 0 3px;
+}
+.filing-outlook .prob {
+  font-size: clamp(28px, 4vw, 48px);
+}
+.filing-outlook h2 {
+  margin-top: 8px;
+}
+.filing-outlook > .button {
+  display: inline-block;
+  margin-top: 10px;
 }
 .forecast p + p,
 .panel p + p {
@@ -558,6 +570,7 @@ footer > span:first-child {
 }
 .company-select {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   max-width: 100%;
   min-width: 0;

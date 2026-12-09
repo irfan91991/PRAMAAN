@@ -101,4 +101,19 @@ def collect(symbol):
                              source_excerpt=record, source_record_sha256=sha256(record.encode()).hexdigest(),
                              coverage="Reviewed FY2026 disclosure and comparative figures. "
                                       + disclosure.get("note", "Quarterly refresh is outside this source's coverage.")))
+    if symbol == "TCS":
+        earlier = dict(symbol=symbol, entity_id=disclosure["isin"], accession="TCS-FY2025-2025-04-10",
+                       metric="revenue", metric_label="Revenue from operations", value="240893", period_type="duration",
+                       period_start="2023-04-01", period_end="2024-03-31", currency="INR", unit="INR crore",
+                       basis=disclosure["basis"])
+        encoded = json.dumps(earlier, sort_keys=True)
+        digest = sha256(encoded.encode()).hexdigest()
+        rows.append(dict(earlier, id="issuer-" + digest, kind="filing", fixture=False, shareable_with_model=True,
+                         title="Tata Consultancy Services · Revenue from operations · FY2024",
+                         text="Tata Consultancy Services reported FY2024 consolidated revenue from operations of 240893 INR crore in its FY2025 comparative statement.",
+                         url="https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2024-25/q4/IND%20AS/Consolidated.pdf",
+                         locator="Consolidated Statement of Profit and Loss · revenue from operations · FY2024 comparable annual column",
+                         observed_at="2025-04-11T00:00:00+05:30", available_at="2025-04-11T00:00:00+05:30",
+                         published_date="2025-04-10", source_excerpt=encoded, source_record_sha256=digest,
+                         coverage="Reviewed FY2025 disclosure with the FY2024 comparative figure."))
     return rows

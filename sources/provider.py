@@ -43,6 +43,7 @@ ANNUAL_METRICS = {
 }
 ARCHIVE_URLS = company_filings.ARCHIVE_URLS | frozenset(_archive_url(spec[0]) for spec in ANNUAL_METRICS.values())
 ANNUAL_REPORT = "https://www.sec.gov/Archives/edgar/data/1067491/000119312526270520/infy-20260331.htm"
+WIPRO_QUARTER = "https://www.wipro.com/newsroom/press-releases/2026/wipro-announces-results-for-the-quarter-ended-september-30-2026/"
 GOV = "https://www.gov.uk"
 LICENSE = "Contains public sector information licensed under the Open Government Licence v3.0."
 NEWS_PATH = re.compile(r"/government/news/[a-z0-9][a-z0-9-]{0,240}")
@@ -69,8 +70,11 @@ def _read(url):
     """Internal GET only. Connect to the vetted address with original hostname for TLS."""
     parsed = urlsplit(url)
     pdf = url == company_filings.MINISTRY_REPORT
-    if parsed.scheme != "https" or (parsed.netloc not in {"www.gov.uk", "data.sec.gov"} and url not in ARCHIVE_URLS and not pdf):
+    issuer_html = url == WIPRO_QUARTER
+    if parsed.scheme != "https" or (parsed.netloc not in {"www.gov.uk", "data.sec.gov"} and url not in ARCHIVE_URLS
+                                    and not pdf and not issuer_html):
         raise SourceUnavailable("Unapproved provider endpoint")
+    mime = "application/pdf" if pdf else "text/html" if issuer_html else "application/json"
     deadline = time.monotonic() + 7
     results = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
     if not results or any(not ipaddress.ip_address(info[4][0]).is_global for info in results):
@@ -83,7 +87,7 @@ def _read(url):
             connection.sock = ssl.create_default_context().wrap_socket(tcp, server_hostname=host)
             connection.request("GET", parsed.path + ("?" + parsed.query if parsed.query else ""),
                 headers={"User-Agent": "PRAMAAN/0.1 (https://github.com/kayden-vs/PRAMAAN)",
-                         "Accept": "application/pdf" if pdf else "application/json", "Accept-Encoding": "identity"})
+                         "Accept": mime, "Accept-Encoding": "identity"})
             response = connection.getresponse()
             if url in company_filings.ARCHIVE_URLS and (response.status in {408,429} or 500 <= response.status < 600):
                 raise OSError(f"{host} HTTP {response.status}")
@@ -91,7 +95,7 @@ def _read(url):
                 raise SourceUnavailable(f"{host} HTTP {response.status}")
             if url in ARCHIVE_URLS and response.headers.get("x-revision") != ARCHIVE_REVISION:
                 raise SourceUnavailable("Annual filing archive revision changed; review the source locator")
-            if (response.headers.get_content_type() != ("application/pdf" if pdf else "application/json") or
+            if (response.headers.get_content_type() != mime or
                     response.headers.get("Content-Encoding", "identity") != "identity"):
                 raise SourceUnavailable(f"{host} unsupported response format")
             chunks = bytearray()
@@ -113,6 +117,37 @@ def _read(url):
 
 def _fixtures(name):
     return json.loads((FIXTURES / name).read_text())
+
+
+def _wipro_quarter():
+    """Reconfirm the reviewed FY2027 Q2 adverse result against the issuer's publication."""
+    raw = _read(WIPRO_QUARTER)
+    proc = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("_extract.py")),
+                           "--issuer-statement", "October 15, 2026", "Net income for the quarter"],
+                          input=raw, capture_output=True, env={}, timeout=4, cwd="/")
+    if proc.returncode:
+        raise SourceUnavailable("Wipro quarter text extraction failed")
+    rows = json.loads(proc.stdout)
+    released = [p for _, p in rows if all(part in p for part in
+                ("October 15, 2026", "NSE: WIPRO", "(IFRS)", "quarter ended September 30, 2026"))]
+    entries = [(ordinal, p) for ordinal, p in rows if p.startswith("Net income for the quarter was at ₹32.0 billion")
+               and p.endswith("decrease of 4.7% QoQ and 1.9% YoY.")]
+    if len(released) != 1 or len(entries) != 1:
+        raise SourceUnavailable("Reviewed Wipro quarter statement changed or was incomplete")
+    ordinal, passage = entries[0]
+    isin = company_filings.COMPANIES["WIPRO"]["isin"]
+    observed = "2026-10-15T18:30:00Z"
+    return [dict(id="wipro-q2-2027-net-income-" + digest(passage), kind="filing", symbol="WIPRO", isin=isin,
+                 entity_id=isin, fixture=False, shareable_with_model=True, reviewed_development=True,
+                 title="Wipro · FY2027 Q2 IFRS results", metric="quarterly_net_income", value="32.0",
+                 basis="consolidated IFRS", unit="INR billion", currency="INR", period_type="duration",
+                 period_start="2026-07-01", period_end="2026-09-30", observed_at=observed, available_at=observed,
+                 published_date="2026-10-15", retrieved_at=stamp(now()), url=WIPRO_QUARTER,
+                 locator=f"Issuer results release · quarterly highlights · list item {ordinal}",
+                 text="Wipro reported consolidated IFRS net income of INR 32.0 billion for the quarter ended 2026-09-30, down 1.9% year over year.",
+                 source_excerpt=passage, source_sha256=hashlib.sha256(raw).hexdigest(),
+                 timestamp_basis="Conservative availability from midnight after the issuer's publication date in India.",
+                 retrieval_mode="fresh issuer release")]
 
 
 def _filings():
@@ -215,7 +250,7 @@ NEWS_ALIASES = {
 }
 
 
-def _news_page(path, symbol="INFY"):
+def _news_page(path, symbol="INFY", *, include_withdrawal=False):
     if not NEWS_PATH.fullmatch(path):
         return []
     raw = _read(GOV + "/api/content" + path)
@@ -228,8 +263,19 @@ def _news_page(path, symbol="INFY"):
     page = json.loads(proc.stdout)
     if page["path"] != path or page["type"] not in {"news_story","press_release"}:
         return []
+    checked = now()
     published, updated = (datetime.fromisoformat(page[k]) for k in ("published","updated"))
-    if not now()-timedelta(days=30) <= published <= updated <= now():
+    if page.get("withdrawn_at"):
+        withdrawn = datetime.fromisoformat(page["withdrawn_at"])
+        if not include_withdrawal or not published <= withdrawn <= checked:
+            return []
+        return [dict(id="govuk-withdrawal-" + digest(f"{symbol}|{path}|{stamp(withdrawn)}"),
+                     kind="news_withdrawal", title=page["title"], url=GOV+path, symbol=symbol,
+                     isin=company["isin"], entity_id=company["isin"], fixture=False, shareable_with_model=False,
+                     text="GOV.UK marked this bulletin as withdrawn.", locator="Content API · withdrawn_notice.withdrawn_at",
+                     observed_at=stamp(withdrawn), published_at=stamp(published), retrieved_at=stamp(checked),
+                     publisher="GOV.UK", attribution=LICENSE, source_sha256=hashlib.sha256(raw).hexdigest())]
+    if not checked-timedelta(days=30) <= published <= updated <= checked:
         return []
     rows = []
     for ordinal, passage in page["passages"]:
@@ -269,7 +315,7 @@ def refresh_news_url(url, symbol="INFY"):
         link = urlsplit(url)
         if link.scheme != "https" or link.netloc != "www.gov.uk" or link.query or link.fragment or not NEWS_PATH.fullmatch(link.path):
             return None
-        return _news_page(link.path, symbol) or None
+        return _news_page(link.path, symbol, include_withdrawal=True) or None
     except (OSError, ValueError, KeyError, TypeError, HTTPException, subprocess.SubprocessError):
         return None
 
@@ -300,18 +346,18 @@ def _tone(rows):
 def collect_detailed(mode, symbol="INFY"):
     if symbol not in company_filings.COMPANIES:
         raise ValueError("Unsupported company")
-    if mode == "fixture" and symbol != "INFY":
-        raise ValueError("The synthetic fixture is only available for Infosys")
     if mode == "fixture":
-        return _fixtures("infosys.json"), []
+        return fixture_rows("infosys.json", symbol), []
     if mode != "live":
         raise ValueError("Expected live or fixture mode")
     if symbol != "INFY":
-        gaps = ["Authorized stock, benchmark and calendar reference inputs are unavailable for this issuer."]
+        gaps = []
         rows = []
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=3) as pool:
             jobs = [(f"{symbol} financial report", pool.submit(company_filings.collect, symbol, _read)),
                     ("GOV.UK news and sentiment", pool.submit(_news, symbol))]
+            if symbol == "WIPRO":
+                jobs.append(("Wipro FY2027 Q2 release", pool.submit(_wipro_quarter)))
             for label, job in jobs:
                 try:
                     rows.extend(job.result())
@@ -320,6 +366,10 @@ def collect_detailed(mode, symbol="INFY"):
         fallback = sorted({r["refresh_issue"] or "I/O failure" for r in rows if "refresh_issue" in r})
         if fallback:
             gaps.append("Previously retrieved CC0 annual observations used after archive refresh failure: " + ", ".join(fallback))
+        try:
+            rows.extend(collect_reference(symbol=symbol))
+        except MarketUnavailable as exc:
+            gaps.append(str(exc))
         return rows, gaps
     items, errors = [], []
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -359,13 +409,15 @@ def verify_delta(kind, text, base_items, origin_mode, symbol="INFY"):
     if kind not in {"evidence","url"} or not isinstance(text,str) or not 1 <= len(text) <= 16000:
         return []
     submitted = " ".join(text.split())
-    if symbol not in company_filings.COMPANIES or (symbol != "INFY" and origin_mode == "fixture"):
+    if symbol not in company_filings.COMPANIES:
         return []
     if origin_mode == "fixture":
-        candidates = _fixtures("infosys-amendments.json") + _fixtures("infosys-retractions.json")
+        candidates = fixture_notices(symbol)
     elif origin_mode == "live":
         if symbol != "INFY":
-            if kind == "url" and submitted == company_filings.COMPANIES[symbol]["filing_url"]:
+            if kind == "url" and symbol == "WIPRO" and submitted == WIPRO_QUARTER:
+                candidates = _wipro_quarter()
+            elif kind == "url" and submitted == company_filings.COMPANIES[symbol]["filing_url"]:
                 candidates = company_filings.collect(symbol, _read)
             elif kind == "url":
                 candidates = refresh_news_url(submitted, symbol) or []
@@ -381,7 +433,7 @@ def verify_delta(kind, text, base_items, origin_mode, symbol="INFY"):
     else:
         return []
     existing = {r["id"] for r in base_items}
-    return [r for r in candidates if r["id"] not in existing and
+    return [r for r in candidates if r["kind"] in {"filing", "cashflow", "news"} and r["id"] not in existing and
         ((kind == "url" and submitted == r["url"]) or (kind == "evidence" and submitted == " ".join(r["text"].split())))]
 
 
@@ -396,13 +448,39 @@ def verify_pdf_pages(pages, base_items, origin_mode, symbol="INFY"):
         texts.update(" ".join(line.split()) for line in excerpt.splitlines() if line.strip())
     if not texts:
         return []
-    if symbol not in company_filings.COMPANIES or (symbol != "INFY" and origin_mode == "fixture"):
+    if symbol not in company_filings.COMPANIES:
         return []
     if origin_mode == "fixture":
-        candidates = _fixtures("infosys-amendments.json") + _fixtures("infosys-retractions.json")
+        candidates = fixture_notices(symbol)
     elif origin_mode == "live":
         candidates, _ = collect_detailed("live", symbol) if symbol != "INFY" else collect_detailed("live")
     else:
         return []
     existing = {row["id"] for row in base_items}
-    return [row for row in candidates if row["id"] not in existing and " ".join(row["text"].split()) in texts]
+    return [row for row in candidates if row["kind"] in {"filing", "cashflow", "news"} and row["id"] not in existing
+            and " ".join(row["text"].split()) in texts]
+
+
+def fixture_rows(filename, symbol):
+    rows = _fixtures(filename)
+    if symbol == "INFY":
+        return rows
+    # The same invented classroom inputs make the demo repeatable for every issuer.
+    company = company_filings.COMPANIES[symbol]["name"]
+    slug = symbol.lower()
+    for row in rows:
+        for key in ("id", "supersedes", "source_ids"):
+            if key in row:
+                row[key] = row[key].replace("fixture-infy-", f"fixture-{slug}-")
+        row["url"] = row["url"].replace("fixture://infosys/", f"fixture://{slug}/").replace(
+            "https://issuer.example/infosys/", f"https://issuer.example/{slug}/")
+        if row["kind"] != "benchmark":
+            row["symbol"] = symbol
+        if row["kind"] == "price":
+            row["title"] = f"Synthetic {company} close"
+            row["text"] = row["text"].replace("INFY", symbol)
+    return rows
+
+
+def fixture_notices(symbol):
+    return fixture_rows("infosys-amendments.json", symbol) + fixture_rows("infosys-retractions.json", symbol)

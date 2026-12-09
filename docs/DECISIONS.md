@@ -25,3 +25,15 @@ Render's free web service uses ephemeral storage. Use one free PostgreSQL databa
 ## 6. Working financial inputs and current coverage
 
 The runtime retrieves two annual revenue values from a reviewed, openly licensed SEC data distribution when primary EDGAR access fails. It retains the accession, statement locator, archive locator and raw response digest. A current-session market bundle requires separate, explicit rights and validation. Live research can explain a filing and discuss attributed bulletins while withholding the market forecast. One company remains the verified scope pending a complete permitted live cycle.
+
+## 7. Multi-company forecasts and the hackathon demo
+
+Open the existing reference intake to every catalog symbol. A shared index close and exchange calendar accompany a validated stock close selected by symbol and ISIN. Accept the original single-stock bundle and an optional symbol-keyed stock map. The existing run and fixture portfolio schemas already store symbols, so the change requires no migration.
+
+Give each company an explicitly synthetic demo using the same financial and market assumptions. This keeps the workflow available without market credentials, preserves the existing Infosys fixture, and isolates paper fills by run. Keep the genuine execution workflow scoped to Infosys until later market observations can be verified. Exercise both reference formats, all 14 demo fills, amendments, and account persistence after a PostgreSQL server restart. [Market contract](MARKET.md) · [Verification](VALIDATION.md)
+
+## 8. Use the next annual filing as the primary live target
+
+Making the market event the only lead result left otherwise useful research with a withheld status. Lead with a filing outlook from two comparable reported annual values. Repeat the observed annual rate to the next future fiscal year-end and show the formula, target, input vintage and assumptions. Match later results by issuer, metric, basis, currency, unit and period. Show a retrospective check when there are three comparable actuals. This gives the reader a question the next official report can answer.
+
+Store the filing outlook in the saved run and compare subsequent published figures from recent live root runs in the same workspace. Financial evidence, branch isolation and live paper policy retain their existing authority boundaries. The original market event continues as an optional track with its separate prerequisites. No database migration is needed. [Current verification](VALIDATION.md)

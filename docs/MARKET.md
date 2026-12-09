@@ -1,6 +1,10 @@
 # Licensed market reference input
 
-**Current status, 9 December 2026.** The desk has a validated intake for a future authorized provider. No such provider or agreement was available for end-to-end verification. The default live run reports the market-data gap. The actual SEC filing, news and sentiment paths are described in [SOURCES.md](SOURCES.md).
+The market intake covers all 14 listed companies. With no provider configured, every live run reports the missing market references and continues with available research sources. **Run synthetic demo** works without any provider and keeps its probability and paper ledger in an isolated fixture. [Research sources](SOURCES.md)
+
+To verify V0–V1, start with one company, preferably Infosys. Supply a provider or organizer-authorized snapshot with its latest completed official NSE close, the NIFTY 50 price-index close for the same session, and NSE equity sessions through the next 20 valid closes. The agreement must cover the desk's public display, retained evidence and paper simulation. A completed, public market-data endpoint by itself does not establish these rights. The public NSE terms restrict simulation use. [NSE terms](https://www.nseindia.in/static/nse-terms-of-use) · [NSE data policy](https://www.nseindia.in/static/market-data/nse-data-policy) · [NSE Indices data subscription](https://www.niftyindices.com/offerings/data-subscription)
+
+Set the two private file paths below and run `python3 -m desk live-smoke --symbol INFY`. A numeric live forecast also needs usable company evidence and a configured model. To verify the separate Infosys live paper fill, supply a permitted later minute bar, volume and corporate-action coverage. [Paper execution input](PAPER.md#live-paper-execution)
 
 ## Operator configuration
 
@@ -23,7 +27,7 @@ Only the operator can establish that an agreement actually covers these uses and
 | `provider`, `agreement_ref` | Provider name and public-safe grant identifier, each up to 240 characters |
 | `source_host` | Exact lowercase hostname for public citations to the feed, index and calendar |
 | `valid_from`, `valid_until` | Timezone-aware ISO timestamps. The interval includes its start and excludes its end. |
-| `products` | Array covering `XNSE:INFY:EQ`, `NIFTY 50:PRICE`, `XNSE:EQUITY_CALENDAR` |
+| `products` | Array covering `NIFTY 50:PRICE`, `XNSE:EQUITY_CALENDAR`, and `XNSE:<symbol>:EQ` for each covered stock |
 | `uses` | Array covering `current_session`, `public_display`, `research_storage`, `retained_report_display`, `paper_simulation`. Add `external_model_processing` only when granted. |
 | `model_recipients` | Required when external model processing is granted. List the allowed provider names (`gemini`, `openai`). The selected provider must appear in both the original and the active grant. |
 
@@ -33,18 +37,18 @@ Only the operator can establish that an agreement actually covers these uses and
 
 The root contains `schema` equal to `market-reference-v1`, `kind` equal to `observed`, `fixture` equal to JSON `false`, and the same `provider` and `agreement_ref` as the policy. Set `produced_at` to the timezone-aware publication timestamp for this entire snapshot. The producer must have published it within the preceding 24 hours. A fresh bundle may retain the last valid close during a weekend if the complete current calendar confirms it.
 
-The three required objects are `stock`, `benchmark` and `calendar`. Each has its own `fixture: false`, HTTPS `url` at the authorized host, and precise `locator` identifying the underlying publication row, field or calendar revision.
+Supply `benchmark`, `calendar`, and either one `stock` object or a `stocks` object keyed by NSE symbol. Use the same stock object shape in both forms. A request uses only its stock, the shared benchmark and the shared calendar. Each record has `fixture: false`, a safe HTTPS `url` at the authorized host, and a precise `locator` for the underlying publication.
 
 | Stock and benchmark field | Stock | Benchmark |
 |---|---|---|
-| `symbol` | `INFY` | `NIFTY 50` |
+| `symbol` | Selected NSE company symbol, for example `INFY` | `NIFTY 50` |
 | `unit` | `INR` | `points` |
 | `convention` | `official unadjusted close` | `price index close` |
 | `session` | Latest completed local session, YYYY-MM-DD | Same session |
 | `value` | Positive decimal string in INR | Positive decimal string in index points |
 | `observed_at` | Timezone-aware instant of the session close | Same close instant |
 | `available_at` | Actual publication time at or after the close and no later than bundle publication | Same rule |
-| Product identity | `exchange: XNSE`, `series: EQ`, `isin: INE009A01021`, `adjustment_basis: split_bonus_factors_at_resolution` | `administrator: NSE Indices Limited` |
+| Product identity | `exchange: XNSE`, `series: EQ`, the company's `isin` from the roster, `adjustment_basis: split_bonus_factors_at_resolution` | `administrator: NSE Indices Limited` |
 
 The stock price is an unadjusted reference close. Outcome resolution still requires later, supported split/bonus factors and a valid maturity observation. This bundle provides closing references only. It cannot authorize fills or establish liquidity.
 

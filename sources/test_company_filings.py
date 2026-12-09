@@ -16,8 +16,9 @@ class IssuerCoverageTests(unittest.TestCase):
             self.assertTrue(all("restated" in r["coverage"] for r in rows))
             self.assertTrue(any("no qualifying news" in gap for gap in gaps))
             news.assert_called_once_with("MARUTI")
-        with self.assertRaisesRegex(ValueError, "only available for Infosys"):
-            provider.collect_detailed("fixture", "MARUTI")
+        fixture = provider.collect("fixture", "MARUTI")
+        self.assertTrue(all(row["fixture"] for row in fixture))
+        self.assertEqual(next(row for row in fixture if row["kind"] == "price")["symbol"], "MARUTI")
         with self.assertRaisesRegex(ValueError, "Unsupported company"):
             provider.collect_detailed("live", "UNKNOWN")
         self.assertFalse(provider.verify_delta("url", filings.COMPANIES["WIPRO"]["filing_url"], [], "live", "MARUTI"))

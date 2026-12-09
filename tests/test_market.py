@@ -158,3 +158,70 @@ class MarketIntakeTests(unittest.TestCase):
             self.assertEqual(gaps, [])
             self.assertEqual(len(rows), 3)
             self.assertTrue(all(row["fixture"] is False for row in rows))
+
+    def test_multi_company_bundle_selects_a_matching_granted_close(self):
+        self.bundle["stocks"] = {"INFY": self.bundle.pop("stock")}
+        self.bundle["stocks"]["MARUTI"] = dict(self.bundle["stocks"]["INFY"], symbol="MARUTI",
+                                              isin="INE585B01010", locator="Test Maruti close", value="1000.75")
+        self.policy["products"].append("XNSE:MARUTI:EQ")
+        self.policy["uses"].append("external_model_processing")
+        self.policy["model_recipients"] = ["gemini"]
+        self.publish()
+        def read_reference(*, symbol):
+            return market.collect_reference(self.now, symbol=symbol)
+
+        with patch.object(provider, "_news", return_value=[]), patch.object(provider, "collect_reference", side_effect=read_reference):
+            rows, gaps = provider.collect_detailed("live", "MARUTI")
+        self.assertEqual(gaps, [])
+        prices = [row for row in rows if row["kind"] == "price"]
+        self.assertEqual([row["symbol"] for row in prices], ["MARUTI"])
+        self.assertEqual(reference(rows, fixture=False, symbol="MARUTI")["stock_close"], 1000.75)
+        self.assertEqual(market.collect_reference(self.now)[0]["symbol"], "INFY")
+        self.assertTrue(market.may_send_to_model(prices[0], self.now))
+        self.bundle["stocks"]["MARUTI"]["isin"] = self.bundle["stocks"]["INFY"]["isin"]
+        self.publish()
+        with self.assertRaisesRegex(market.MarketUnavailable, "stock identity"):
+            market.collect_reference(self.now, symbol="MARUTI")
+        self.policy["products"].remove("XNSE:MARUTI:EQ")
+        self.publish()
+        self.assertFalse(market.may_send_to_model(prices[0], self.now))
+
+    def test_reviewed_adverse_event_can_change_judgment_without_changing_the_reference(self):
+        from research.engine import analyze
+        from unittest.mock import Mock
+
+        baseline = dict(kind="filing", id="annual", text="The issuer reported annual revenue.", fixture=False,
+                        title="Annual filing", observed_at="2026-06-01T10:00:00Z", shareable_with_model=True,
+                        url="https://example.invalid/annual", locator="Annual revenue")
+        adverse = dict(baseline, id="quarter", text="The issuer reported a decline in quarterly profit.",
+                       reviewed_development=True, observed_at="2026-12-09T12:00:00Z")
+        self.publish()
+        rows = market.collect_reference(self.now)
+        model = Mock()
+        model.name, model.log = "controlled-model", []
+
+        def select(stage, instruction, context, validate):
+            if "evidence" in context:
+                return validate({"choice": 0, "evidence_ids": [context["evidence"][0]["id"]]})
+            if "choices" in context:
+                return validate({"choice": 0})
+            if "peers" in context:
+                return validate({"peer": 0})
+            developments = context.get("reviewed_developments", [])
+            if developments:
+                self.assertEqual([row["id"] for row in developments], ["quarter"])
+                with self.assertRaisesRegex(ValueError, "Invalid reviewed development references"):
+                    validate({"lead": 0, "objection": 1, "weights": [.3, .2, .5], "development_ids": ["invented"]})
+                return validate({"lead": 0, "objection": 1, "weights": [.3, .2, .5], "development_ids": ["quarter"]})
+            return validate({"lead": 0, "objection": 1, "weights": [.6, .1, .3]})
+
+        model.select.side_effect = select
+        with patch("research.engine.Model", return_value=model):
+            before = analyze([baseline, *rows], "live")["forecast"]
+            updated = analyze([baseline, adverse, *rows], "live")
+        after = updated["forecast"]
+        self.assertEqual((before["p_outperform"], after["p_outperform"]), (.6, .3))
+        self.assertEqual(before["event_id"], after["event_id"])
+        self.assertNotEqual(before["revision_id"], after["revision_id"])
+        self.assertEqual(before["reference"], after["reference"])
+        self.assertEqual(updated["judge"]["applied_development_ids"], ["quarter"])

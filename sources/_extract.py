@@ -59,11 +59,25 @@ if __name__ == "__main__":
     raw = sys.stdin.buffer.read(limit + 1)
     if len(raw) > limit:
         raise ValueError("Content API response exceeds the reader limit")
+    if sys.argv[1:2] == ["--issuer-statement"]:
+        parser = Passages(sys.argv[2:])
+        parser.feed(raw.decode("utf-8"))
+        parser.close()
+        print(json.dumps(parser.rows[:12]))
+        sys.exit(0)
     payload = json.loads(raw)
     parser = Passages(sys.argv[1:] or ("Infosys",))
-    parser.feed(payload["details"]["body"])
-    parser.close()
+    withdrawal = None
+    notice = payload.get("withdrawn_notice")
+    if notice is not None and notice != {}:
+        withdrawal = notice["withdrawn_at"]
+        if not isinstance(withdrawal, str) or not withdrawal:
+            raise ValueError("Invalid publisher withdrawal timestamp")
+    else:
+        parser.feed(payload["details"]["body"])
+        parser.close()
     print(json.dumps({"title": payload["title"], "path": payload["base_path"],
                       "published": payload["first_published_at"], "updated": payload["public_updated_at"],
                       "type": payload["document_type"], "passages": parser.rows[:2],
+                      "withdrawn_at": withdrawal,
                       "eligible_passage_count": len(parser.rows)}))

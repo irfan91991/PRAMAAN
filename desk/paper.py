@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 
+from sources.company_filings import COMPANIES
+
 from . import storage
 
 DEPOSIT = 100_000_000
@@ -10,8 +12,9 @@ POLICY = "paper-infy-v1"
 POSITION_CAP = {POLICY: 10, "paper-infy-cautious-v1": 5}
 IST = timezone(timedelta(hours=5, minutes=30))
 # The three FIX symbols are synthetic instruments reserved for the basket rehearsal.
-SECTORS = {"INFY": "Technology", "FIX-IT-B": "Technology", "FIX-IT-C": "Technology",
-           "FIX-BANK": "Financials"}
+RISK_SECTORS = {"Information technology": "Technology", "Banking": "Financials"}
+SECTORS = {symbol: RISK_SECTORS.get(row["sector"], row["sector"]) for symbol, row in COMPANIES.items()}
+SECTORS.update({"FIX-IT-B": "Technology", "FIX-IT-C": "Technology", "FIX-BANK": "Financials"})
 MARK_WINDOW = timedelta(minutes=3)
 
 
@@ -345,6 +348,7 @@ def demo(run):
     if run["result"]["risk"]["action"] != "PROPOSE":
         return
     forecast = run["result"]["forecast"]
+    symbol = forecast["reference"]["company"]
     from decimal import Decimal
     mark = int(Decimal(str(forecast["reference"]["stock_close"])) * 100)
     # Independent synthetic next session and market observations from the fixture calendar.
@@ -355,8 +359,8 @@ def demo(run):
     if qty < 1:
         return
     order = propose(account,forecast["revision_id"],"buy",qty,mark,100000,
-                    instant("10:00:00"),instant("15:30:00"))
-    fill(order,mark+10,100000,instant("10:01:00"),instant("10:02:00"),instant("09:15:00"),instant("15:30:00"))
+                    instant("10:00:00"),instant("15:30:00"),symbol=symbol)
+    fill(order,mark+10,100000,instant("10:01:00"),instant("10:02:00"),instant("09:15:00"),instant("15:30:00"),symbol=symbol)
     if run.get("fixture_basket"):
         # Synthetic policy exercise. Additional holdings carry no research recommendation.
         for symbol, size in (("FIX-IT-B", 80), ("FIX-IT-C", 95), ("FIX-BANK", 50)):

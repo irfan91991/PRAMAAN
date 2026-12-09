@@ -110,6 +110,10 @@ class Recorder:
 
 def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
     browser.call("/url", {"url": url})
+    browser.wait("document.querySelector('[aria-label^=\"Run synthetic demo\"]:enabled')")
+    if browser.script("return state.run !== null"):
+        raise AssertionError("A new visit should wait for the visitor to choose a research mode")
+    browser.script("document.querySelector('[aria-label^=\"Run synthetic demo\"]').click()")
     browser.wait("document.querySelector('.evidence') && document.querySelector('.prob')?.textContent.includes('%')")
     baseline = browser.script('return sessionStorage.getItem("pramaan.run")')
     recorder = None
@@ -169,13 +173,14 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
                 raise AssertionError(f"Live capture incomplete: filings={len(filings)}, stages={len(set(phases))}, "
                                      f"model={run['result']['model_status']}, issues={run.get('source_issues', [])}, "
                                      f"limitations={run['result'].get('limitations', [])}")
-            if run["result"]["forecast"]["status"] != "withheld":
-                raise AssertionError("Review the live demonstration script for the changed forecast coverage")
+            outlook = run["result"].get("filing_outlook")
+            if not outlook or outlook["metric"] != "revenue" or not browser.script("return Boolean(document.querySelector('.filing-outlook'))"):
+                raise AssertionError("The real annual filing outlook did not render")
             print("Live capture:", run["id"], run["created_at"], run["result"]["model_status"],
                   "validated stages:",len(set(phases)), "filing accession:", filings[0]["accession"], flush=True)
             if media:
                 recorder = Recorder(browser, media / "desk-demo.mp4")
-            caption("Live Infosys research uses reported annual financials and a real Gemini debate. Missing prices withhold the forecast.")
+            caption("Live Infosys research verifies annual financials and runs Gemini. The filing outlook uses a repeat-growth scenario from reported numbers.")
             screenshot("live-research")
             hold(5)
             filing = max((r for r in filings if r.get("metric") == "revenue"), key=lambda r:r["period_end"])
@@ -192,6 +197,21 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
             caption("Three analysts select sourced arguments. A separate judge weighs their competing views.")
             screenshot("live-analysts")
             hold(5)
+            click('nav [href="#portfolio"]')
+            browser.wait("!state.busy && document.querySelector('table caption')?.textContent === 'Filing watchlist'")
+            browser.wait("document.querySelector('table tbody td')?.textContent === 'Infosys'")
+            click('table tbody button')
+            browser.wait("!state.busy && state.run?.mode === 'live' && document.querySelector('.filing-outlook')")
+            click('nav [href="#challenge"]')
+            browser.wait("document.querySelector('form select')")
+            browser.script("""const s = document.querySelector('form select'); s.value = 'hypothetical'; s.dispatchEvent(new Event('change'));
+              const input = document.querySelector('textarea'); input.value = 'growth -5 percentage points'; input.dispatchEvent(new Event('input'));""")
+            click('form button[type=submit]')
+            browser.wait("!state.busy && state.run?.result?.filing_outlook?.scenario_applied === true", timeout=200)
+            branch = browser.script("return state.run.result.filing_outlook")
+            if branch["event_id"] != outlook["event_id"] or float(branch["projected_value"]) >= float(outlook["projected_value"]):
+                raise AssertionError("The isolated growth scenario should lower the same filing estimate")
+            print("Live filing outlook, tracked report, and growth scenario verified", flush=True)
             select_baseline()
         elif media:
             recorder = Recorder(browser, media / "fixture-demo.mp4")
@@ -304,12 +324,33 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
         if recorder:
             recorder.close()
             recorder = None
-        browser.call("/goog/cdp/execute", {"cmd": "Emulation.setDeviceMetricsOverride",
-                     "params": {"width": 390, "height": 820, "deviceScaleFactor": 1, "mobile": True}})
-        browser.wait("document.documentElement.scrollWidth <= window.innerWidth")
-        click('nav [href="#research"]')
-        browser.wait("document.querySelector('h1')?.textContent === 'Infosys' && document.documentElement.scrollWidth <= window.innerWidth")
-        print("Research and challenge layouts fit a 390px viewport", flush=True)
+        fits = "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+        for width in (320, 390):
+            browser.call("/goog/cdp/execute", {"cmd": "Emulation.setDeviceMetricsOverride",
+                         "params": {"width": width, "height": 820, "deviceScaleFactor": 1, "mobile": True}})
+            for page, title in (("challenge", "Challenge this thesis"),
+                                ("portfolio", "Paper portfolio"), ("research", "Infosys")):
+                click(f'nav [href="#{page}"]')
+                browser.wait(f"document.querySelector('h1')?.textContent === {json.dumps(title)} && {fits}")
+        print("Research, Portfolio and Challenge fit 320px and 390px viewports", flush=True)
+
+        browser.script("const s=document.querySelector('[aria-label=\"Company to research\"]'); s.value='MARUTI'; s.dispatchEvent(new Event('change'))")
+        click('[aria-label="Run synthetic demo for Maruti Suzuki India"]')
+        browser.wait("state.run?.symbol === 'MARUTI' && !state.busy && document.querySelector('.prob')?.textContent === '55%'")
+        click('nav [href="#portfolio"]')
+        browser.wait("document.querySelector('table tbody td')?.textContent === 'MARUTI'")
+        click('nav [href="#challenge"]')
+        browser.wait("document.querySelector('form select')")
+        browser.script("const s=document.querySelector('form select');s.value='remove';s.dispatchEvent(new Event('change'))")
+        browser.wait("Array.from(document.querySelectorAll('form select option')).some(o=>o.textContent.includes('2025-09-30')) && "
+                     "Array.from(document.querySelectorAll('form select option')).some(o=>o.textContent.includes('2026-09-30'))")
+        browser.script("""const input = document.querySelectorAll('form select')[1];
+            input.value = 'fixture-maruti-revenue-2026-09-30';
+            document.querySelector('form button').click();
+            document.querySelector('nav [href="#portfolio"]').click();""")
+        browser.wait("!state.busy && state.run?.challenge?.decision === 'removed_from_comparison' && "
+                     "document.querySelector('#screen').innerText.includes('Proposed portfolio consequence')")
+        print("Maruti demo, dated source removal, and switching to Portfolio during comparison passed", flush=True)
     finally:
         if recorder:
             recorder.close()

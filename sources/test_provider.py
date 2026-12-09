@@ -7,7 +7,7 @@ from sources import provider
 
 class ProviderTests(unittest.TestCase):
     def test_live_pdf_requires_full_independently_retrieved_passage(self):
-        source = {"text": "An attributed official announcement.", "id": "bulletin"}
+        source = {"text": "An attributed official announcement.", "id": "bulletin", "kind": "news"}
         page = {"excerpt": source["text"], "truncated": False, "visual_agreement": "matched"}
         with patch.object(provider, "collect_detailed", return_value=([source], [])) as collect:
             self.assertEqual(provider.verify_pdf_pages([dict(page, truncated=True)], [], "live"), [])
@@ -28,6 +28,18 @@ class ProviderTests(unittest.TestCase):
         self.assertFalse(provider.verify_delta("evidence", delta["text"] + " It also closed.", base, "fixture"))
         self.assertFalse(provider.verify_delta("url", delta["url"], base + updated, "fixture"))
         self.assertFalse(provider.verify_delta("url", delta["url"], [], "live"))
+
+    def test_wipro_quarter_requires_the_reviewed_issuer_and_visible_disclosure(self):
+        announcement = "<p>October 15, 2026: Wipro (NSE: WIPRO) released (IFRS) results for the quarter ended September 30, 2026.</p>"
+        highlight = "<li>Net income for the quarter was at ₹32.0 billion, decrease of 4.7% QoQ and 1.9% YoY.</li>"
+        with patch.object(provider, "_read", return_value=(announcement + highlight).encode()) as read:
+            result, = provider.verify_delta("url", provider.WIPRO_QUARTER, [], "live", "WIPRO")
+            self.assertEqual((result["value"], result["period_end"], result["symbol"]), ("32.0", "2026-09-30", "WIPRO"))
+            self.assertEqual(provider.verify_delta("url", provider.WIPRO_QUARTER, [], "live", "INFY"), [])
+            read.assert_called_once_with(provider.WIPRO_QUARTER)
+        hidden = announcement + "<div hidden>" + highlight + "</div>"
+        with patch.object(provider, "_read", return_value=hidden.encode()), self.assertRaises(provider.SourceUnavailable):
+            provider._wipro_quarter()
 
     def test_declared_currency_basis_and_period(self):
         fact = {"val": 1000, "accn":"0001067491-25-000001", "start":"2024-04-01", "end":"2025-03-31",
@@ -116,6 +128,7 @@ class ProviderTests(unittest.TestCase):
         path = "/government/news/example"
         item = dict(title="Published bulletin", base_path=path, first_published_at=provider.stamp(provider.now()),
                     public_updated_at=provider.stamp(provider.now()), document_type="press_release",
+                    withdrawn_notice={},
                     details={"body":"<p>Infosys announced a trial.</p><blockquote><p>Infosys comment</p></blockquote><p hidden>Infosys note</p>"})
         with patch.object(provider, "_read", return_value=json.dumps(item).encode()):
             news, = provider._news_page(path)

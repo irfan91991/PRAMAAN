@@ -19,8 +19,8 @@ class ChallengeLineageTests(unittest.TestCase):
         storage.migrate()
         self.workspace = storage.session(None)
 
-    def run_desk(self, mode, parent=None, challenge=None):
-        run = storage.create(self.workspace, mode, parent["id"] if parent else None, challenge)
+    def run_desk(self, mode, parent=None, challenge=None, *, symbol="INFY"):
+        run = storage.create(self.workspace, mode, parent["id"] if parent else None, challenge, symbol=symbol)
         workflow.execute(self.workspace, run)
         return storage.get(self.workspace, run["id"])
 
@@ -106,6 +106,31 @@ class ChallengeLineageTests(unittest.TestCase):
         self.assertEqual(base["items"], [])
         self.assertTrue(any("outside_news_lookback" in issue for issue in base["source_issues"]))
         self.assertTrue(any("outside_availability_window" in issue for issue in base["source_issues"]))
+
+    def test_peer_bulletin_withdrawal_retires_the_passage_and_derived_tone(self):
+        path = "/government/news/wipro-test-release"
+        now = datetime.now(timezone.utc)
+        payload = dict(title="Official bulletin", base_path=path, document_type="press_release",
+                       first_published_at=provider.stamp(now-timedelta(days=3)),
+                       public_updated_at=provider.stamp(now-timedelta(days=2)),
+                       details={"body":"<p>Wipro reported growth in a named segment.</p>"})
+        with patch.object(provider, "_read", return_value=json.dumps(payload).encode()):
+            original, = provider._news_page(path, "WIPRO")
+        with patch.object(provider, "collect_detailed", return_value=([original, provider._tone([original])], [])):
+            base = self.run_desk("live", symbol="WIPRO")
+        payload["withdrawn_notice"] = {"withdrawn_at": provider.stamp(now-timedelta(days=1)),
+                                       "explanation": "This release is no longer current."}
+        with patch.object(provider, "_read", return_value=json.dumps(payload).encode()):
+            self.assertEqual(provider._news_page(path, "WIPRO"), [])
+            child = self.fork(base, "url", original["url"])
+            repeated = self.fork(child, "url", original["url"])
+        self.assertEqual(child["challenge"]["decision"], "publisher_withdrawal")
+        self.assertEqual(child["challenge"]["superseded"], [original["id"]])
+        self.assertEqual(child["items"], [])
+        self.assertFalse(child["source_notices"][0]["shareable_with_model"])
+        self.assertTrue(repeated["reused_decision"])
+        self.assertEqual(repeated["challenge"]["decision"], "already_in_snapshot")
+        self.assertEqual(storage.get(self.workspace, base["id"])["items"], base["items"])
 
     def test_live_annual_amendment_requires_independent_accession_and_comparable_period(self):
         from desk import filing_challenge

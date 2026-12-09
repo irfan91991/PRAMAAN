@@ -1,10 +1,23 @@
 # Master implementation audit · updated 10 December 2026
 
-**Verdict.** PRAMAAN delivers a 14-company research desk spanning 11 sectors, a working fixture portfolio, and a separately persisted live paper execution workflow tested with controlled observations. Genuine live forecasting and execution remain blocked on licensed market data and a provider ingestion service. The final public build and submission verification remain open.
+**Current hackathon workflow.** Live research now leads with a cited annual filing outlook and a watchlist that matches later official results. All 14 companies support this path without market prices. The original V0–V1 market-reference gates and the genuine paper-fill acceptance cases still apply to the optional market track. This is a product alternative for the hackathon, with the original brief kept as the acceptance record for share-price forecasts. [Decisions](DECISIONS.md) · [Fresh verification](VALIDATION.md)
+
+**Verdict.** PRAMAAN delivers a 14-company research desk spanning 11 sectors, a synthetic forecast and isolated paper demo for each company, and a separately persisted live Infosys execution workflow tested with controlled observations. The market intake now accepts authorized reference closes for all 14. Genuine live forecasting and execution remain blocked on actual market data. The final public build and submission verification remain open.
+
+## Hackathon continuation · 10 December 2026
+
+| Gate | Current evidence and remaining acceptance |
+|---|---|
+| V0–V1 | Real filings, news and Gemini work. Authorized same-session Infosys and NIFTY 50 closes and an official calendar through maturity are still needed for the first genuine price-backed run. The synthetic demo also covers the full workflow without credentials. |
+| V2 | A normal HTTP challenge added Wipro's real quarterly disclosure to an annual baseline saved by the prior release. Gemini validated seven stages and recorded the filing as an input to its selections. Claims and synthesis changed. The parent report and live paper account were preserved. GOV.UK publisher withdrawals now retire dependent passages and tone for any covered issuer. That path has controlled tests. A genuine unfamiliar issuer retraction and broader source coverage remain open. |
+| V3 | Controlled verification shows a reviewed adverse filing can change the judgmental probability without changing the price reference or event identity. All 14 synthetic demos verify forecast and fill isolation. A genuine eligible issue and later authorized Infosys execution observation are still needed to close live acceptance. |
+| V4 | The PostgreSQL-backed HTTP rehearsal returned 64 dated financial records across 14 companies and tested their isolated fixture fills. A server restart preserved all 14 fixture accounts. A different session received HTTP 404. Financial sourcing with the model disabled took 1.48 s p50 and 2.57 s p95 in this local 14-run sample. Full live C01–C24 and a hosted rehearsal are pending. |
+
+Chromium covered all three views at 320 and 390 px, dated source removal, switching to Portfolio while a comparison is in flight and the rendered PDF route. The public demo can show a real dossier beside the separately labeled simulation. [Current verification](VALIDATION.md) · [Operator market setup](MARKET.md)
 
 The current assessment starts from committed revision `0ede346` and includes the working tree's execution corrections, verification and documentation. The master guide defines the acceptance gates. The benchmark and execution tests use controlled inputs. A browser run retrieved real filing and news data and completed the remote model debate while withholding its market forecast.
 
-The roster expansion passed source-to-dossier verification on all 14 companies. The reports include nine FY2026 issuers and five historical FY2025 Public Enterprises Survey respondents. This validation covers cited financial research for every issuer. The Infosys fixture and licensed paper-execution contract remain explicitly scoped. [Coverage and checks](COMPANY_COVERAGE.md)
+The roster expansion passed source-to-dossier verification on all 14 companies. The reports include nine FY2026 issuers and five historical FY2025 Public Enterprises Survey respondents. This validation covers cited financial research for every issuer. Live paper execution is scoped to Infosys. [Coverage and checks](COMPANY_COVERAGE.md)
 
 ## Requirement findings
 

@@ -73,6 +73,10 @@ async function audit(name) {
   assert.equal(results.violations.length, 0, name);
 }
 async function main() {
+  await waitFor(() => document.querySelector('[aria-label^="Run synthetic demo"]:enabled'), "company actions");
+  assert.equal(document.querySelector("main h1").textContent, "Company research");
+  await audit("Research entry");
+  document.querySelector('[aria-label^="Run synthetic demo"]').click();
   await waitFor(() => document.querySelector(".links button:enabled"), "fixture research");
   assert.match(document.querySelector(".forecast").textContent, /Assumption sensitivity/);
   assert.match(document.querySelector(".title-row .meta").textContent, /Evidence cutoff/);

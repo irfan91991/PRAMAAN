@@ -189,13 +189,13 @@ def unique_observations(items):
     return list(unique.values()), repeated_news
 
 
-def update_sentiment(items, origin, duplicates=(), symbol="INFY"):
+def update_sentiment(items, origin, duplicates=()):
     """Rebuild the retained news corpus's derivative after a material change."""
     from sources.provider import _tone
     news = sorted((i for i in items if i["kind"] == "news" and i["id"] not in duplicates), key=lambda i: i["id"])
     retained = [i for i in items if i["kind"] != "sentiment"]
     # The fixture text is a frozen one-bulletin calculation. Without that bulletin it expires.
-    if origin == "live" and news and symbol == "INFY":
+    if origin == "live" and news:
         retained.append(_tone(news))
     return retained
 
@@ -203,7 +203,7 @@ def update_sentiment(items, origin, duplicates=(), symbol="INFY"):
 def recheck_bulletin(challenge, rows, snapshot, cutoff, symbol="INFY"):
     """A complete, newer extraction is required to replace a previously retained page."""
     from sources.provider import refresh_news_url
-    refreshed = refresh_news_url(challenge["text"])
+    refreshed = refresh_news_url(challenge["text"], symbol=symbol)
     if not refreshed:
         challenge["decision"] = "verification_unavailable"
         return [], set(), {}
@@ -216,6 +216,8 @@ def recheck_bulletin(challenge, rows, snapshot, cutoff, symbol="INFY"):
     latest_old = max(source_time(row["observed_at"]) for row in rows)
     if oldest_new <= latest_old:
         return [], set(), {}
+    if len(refreshed) == 1 and refreshed[0]["kind"] == "news_withdrawal":
+        return refreshed, {row["id"] for row in rows}, {}
     if not all(row.get("eligible_passages_complete") for row in refreshed):
         challenge["decision"] = "incomplete_verification"
         return [], set(), {}
@@ -239,8 +241,6 @@ def execute(workspace, run):
     parent = storage.get(workspace, run["parent_id"]) if run["parent_id"] else None
     symbol = (parent or run).get("symbol", "INFY")
     run["symbol"] = symbol
-    if run["mode"] == "fixture" and symbol != "INFY":
-        raise ValueError("unsupported_fixture_instrument")
     issuer_args = {"symbol": symbol} if symbol != "INFY" else {}
     challenge = run.get("challenge")
     scenario = None
@@ -271,7 +271,7 @@ def execute(workspace, run):
             run["scenario"] = scenario = value
             challenge["decision"] = "scenario_premise"
         else:
-            match = next((i for i in items if
+            match = next((i for i in items + run["source_notices"] if
                           (kind == "evidence" and value == i["text"]) or
                           (kind == "url" and value == i["url"]) or
                           (kind == "pdf" and challenge["sha256"] == i.get("document_sha256"))), None)
@@ -302,7 +302,7 @@ def execute(workspace, run):
                         delta = verify_delta(kind, target, items, "live", **issuer_args)
                     except (OSError, ValueError, HTTPException, subprocess.SubprocessError):
                         challenge["decision"] = "verification_unavailable"
-            elif kind == "url" and run["origin_mode"] == "live" and existing_news and symbol == "INFY":
+            elif kind == "url" and run["origin_mode"] == "live" and existing_news:
                 delta, obsolete, current_passages = recheck_bulletin(challenge, existing_news, snapshot, cutoff, symbol)
             elif kind in {"url","evidence"} and (kind == "url" or not match):
                 try:
@@ -353,7 +353,7 @@ def execute(workspace, run):
                 retired = {i["supersedes"] for i in reviewed if i.get("supersedes")} | obsolete
                 inactive.update(retired)
                 retired_periods.update(key for i in items if i["id"] in retired and (key := filing_challenge.period_key(i)))
-                notices = [i for i in reviewed if i.get("version") == "retracted"]
+                notices = [i for i in reviewed if i.get("version") == "retracted" or i["kind"] == "news_withdrawal"]
                 run["source_notices"].extend(notices)
                 items = [current_passages.get(i["id"], i) for i in items if i["id"] not in retired]
                 items.extend(i for i in reviewed if i not in notices)
@@ -362,7 +362,10 @@ def execute(workspace, run):
                     change_time.append(challenge["refreshed_document"]["observed_at"])
                 newest = max(change_time, key=source_time)
                 run["delta_cutoff"] = max((run.get("delta_cutoff", newest), newest), key=source_time)
-                challenge.update(decision="issuer_retraction" if notices else "corroborated",
+                decision = "corroborated"
+                if notices:
+                    decision = "publisher_withdrawal" if any(i["kind"] == "news_withdrawal" for i in notices) else "issuer_retraction"
+                challenge.update(decision=decision,
                                  evidence_ids=[i["id"] for i in reviewed], superseded=sorted(retired),
                                  delta_timing="after_baseline" if source_time(newest)>source_time(run["knowledge_cutoff"])
                                  else "available_by_baseline")
@@ -384,13 +387,13 @@ def execute(workspace, run):
                 else:
                     retained.append(row)
             if any(row["kind"] == "news" and row not in retained for row in items):
-                retained = update_sentiment(retained,"live",symbol=symbol)
+                retained = update_sentiment(retained,"live")
             items = retained
     items, repeated_news = unique_observations(items)
     duplicates = duplicate_bulletins(items, parent or {})
     news_changed = parent and {i["id"] for i in items if i["kind"] == "news"} != prior_news_ids
     if news_changed or ((duplicates or repeated_news) and not parent):
-        items = update_sentiment(items, run["origin_mode"], duplicates, symbol)
+        items = update_sentiment(items, run["origin_mode"], duplicates)
     if challenge and challenge.get("decision") == "corroborated" and challenge.get("evidence_ids") and not challenge.get("superseded"):
         if all(item_id in duplicates for item_id in challenge["evidence_ids"]):
             challenge["decision"] = "duplicate_bulletin"
@@ -407,7 +410,12 @@ def execute(workspace, run):
     if not storage.save(run, "running", "snapshot_frozen", {"items": len(items), "hash": run["snapshot_hash"]}):
         return
     mode = "hypothetical" if scenario else run["origin_mode"]
-    run["result"] = parent["result"].copy() if reuse else analyze(effective_items, mode, scenario, **issuer_args)
+    if reuse:
+        run["result"] = parent["result"].copy()
+    else:
+        if run["origin_mode"] == "live":
+            issuer_args["as_of"] = run["knowledge_cutoff"]
+        run["result"] = analyze(effective_items, mode, scenario, **issuer_args)
     run["method_versions"] = previous_versions if reuse else method_versions(run["result"], CALCULATION_VERSION)
     run["material_input_fingerprint"] = material_fingerprint(effective_items, run["origin_mode"], scenario, run["method_versions"], symbol)
     if parent:
@@ -421,7 +429,7 @@ def execute(workspace, run):
                                    "reused_baseline_revision": reuse}
         storage.scope_branch_forecast(run)
         run["changes"] = {} if reuse else {k: {"before": parent["result"].get(k), "after": run["result"].get(k)}
-                          for k in ("claims", "judge", "forecast", "risk") if parent["result"].get(k) != run["result"].get(k)}
+                          for k in ("claims", "judge", "filing_outlook", "forecast", "risk") if parent["result"].get(k) != run["result"].get(k)}
     if storage.save(run, "running", "analysis_validated"):
         finish_validated(run)
 

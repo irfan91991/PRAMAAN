@@ -81,7 +81,7 @@ def instruments():
                  sector=company["sector"], exchange="XNSE", currency="INR", isin=company.get("isin"),
                  coverage=["FY2025 government survey", "news and sentiment where covered"] if symbol in SURVEY_ROWS
                  else ["FY2026 annual financials", "news and sentiment where covered"],
-                 fixture_available=(symbol == "INFY"),
+                 fixture_available=True,
                  live_paper_supported=(symbol == "INFY")) for symbol, company in COMPANIES.items()]
 
 
@@ -171,6 +171,9 @@ class Handler(BaseHTTPRequestHandler):
             from .outcomes import review
             event_id = parse_qs(urlsplit(self.path).query).get("event", [None])[0]
             return self.respond(200, review(self.workspace, event_id))
+        if not post and path == "/api/filing-watch":
+            from .filing_watch import review
+            return self.respond(200, review(self.workspace))
         match = re.fullmatch(r"/api/runs/([0-9a-f]{32})(?:/(challenge|cancel))?", path)
         if not post and match and not match[2]:
             return self.respond(200, storage.get(self.workspace, match[1]))
@@ -185,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/runs" and body.get("mode") in ("fixture","live"):
                 mode, symbol = body["mode"], body.get("symbol", "INFY")
                 from sources.company_filings import COMPANIES
-                if not isinstance(symbol, str) or symbol not in COMPANIES or (mode == "fixture" and symbol != "INFY"):
+                if not isinstance(symbol, str) or symbol not in COMPANIES:
                     return self.respond(400, {"error": "unsupported_instrument"})
                 return self.respond(202 if background else 201,
                                     start(self.workspace, mode, background=background, symbol=symbol))

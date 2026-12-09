@@ -1,5 +1,12 @@
 # PRAMAAN walkthrough
 
+## Live walkthrough without a market feed
+
+1. Select TCS and click **Refresh live research**. Open **Annual filing outlook** and follow the two annual revenue citations. Show **Reproduce filing outlook**, then **Check against a past filing** to compare the same calculation with actual FY2026 revenue.
+2. Choose **Challenge this thesis**, select **Run a hypothetical scenario**, and enter `growth -5 percentage points`. Compare the two filing estimates. Reopen the original report to show its unchanged assumptions.
+3. Open **Portfolio** to see the tracked company and fiscal year. A later matching live filing supplies the actual value. Try HDFC Bank for net interest revenue or Coal India for survey net profit with an older reporting vintage.
+4. Use **Run synthetic demo** only when demonstrating the separate market-probability and paper-fill workflow. The captions below describe the previous screen layout.
+
 ## Recorded product tour
 
 [Watch the captioned desk demo](media/desk-demo.mp4). The opening screens show a fresh live Infosys research run from a local application server on 10 December 2026. The subsequent screens show the labeled synthetic fixture. Enable English captions in a player that supports MP4 subtitles. The earlier [fixture-only recording](media/fixture-demo.mp4) remains available.
@@ -19,7 +26,7 @@ The captured live run, `bae8a164cc7e87c63775dcdac88e2aeb`, began at 00:24 IST. T
 
 ## Demonstrate the expanded research desk
 
-Open Research and use **Company to research** to switch sectors. An Infosys fixture opens first. Choose TCS, HDFC Bank or Maruti Suzuki, then select **Refresh live research**. Open the dated statement and calculation, then challenge the saved report. For a contrasting source, choose Coal India. Its figures come from a government survey through FY2025. Saved runs keep their company when reopened. The captioned video above covers the earlier Infosys workflow; this walkthrough covers the wider roster. [Coverage matrix](COMPANY_COVERAGE.md)
+Open Research and use **Company to research** to switch sectors. Choose TCS, HDFC Bank or Maruti Suzuki, then select **Refresh live research**. Open the dated statement and calculation, then challenge the saved report. For a contrasting source, choose Coal India. Its figures come from a government survey through FY2025. **Run synthetic demo** works for the selected company with shared invented inputs and an isolated ledger. Saved runs keep their company when reopened. The recording shows the earlier Infosys workflow. [Coverage matrix](COMPANY_COVERAGE.md)
 
 ## Six-minute guided demonstration
 

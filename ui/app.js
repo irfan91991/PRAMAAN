@@ -5,8 +5,9 @@ const state = {
   run: null,
   parent: null,
   portfolio: null,
+  filingWatch: null,
   runs: [],
-  instruments: [{ symbol: "INFY", name: "Infosys", sector: "Information technology" }],
+  instruments: [{ symbol: "INFY", name: "Infosys", sector: "Information technology", fixture_available: true }],
   selectedSymbol: "INFY",
   busy: true,
   page: "research",
@@ -42,6 +43,15 @@ const inr = (n) =>
         maximumFractionDigits: 2,
       }).format(n)
     : "Unavailable";
+const filingAmount = (value, unit, compact = false) => {
+  if (value == null || !Number.isFinite(Number(value))) return "Outside the scenario range";
+  const n = Number(value);
+  const formatted = new Intl.NumberFormat("en-IN", {
+    ...(compact && ["INR", "USD"].includes(unit) && Math.abs(n) >= 100_000 ? { notation: "compact" } : {}),
+    maximumFractionDigits: 2,
+  }).format(n);
+  return `${formatted} ${unit}`;
+};
 const arr = (x) => (Array.isArray(x) ? x : []);
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -74,6 +84,20 @@ function link(title, href, cls = "") {
 function noticeText(text) {
   notice.replaceChildren(...(text ? [el("div", "notice-text", text)] : []));
 }
+const requestErrors = {
+  unsupported_instrument: "This server does not support that company in the selected mode. Choose another company or refresh the page.",
+  baseline_unavailable: "Open a completed research report before comparing evidence.",
+  unknown_evidence_id: "Choose an evidence record from the saved report.",
+  session_required: "Your workspace session ended. Reload to open the desk again.",
+  not_found: "This report is no longer in your workspace. Open another saved report.",
+  invalid_pdf: "Choose a PDF file under 1 MiB and try again.",
+  input_too_large: "Shorten the text or choose a smaller file.",
+  public_https_url_required: "Enter a public HTTPS source URL.",
+  ip_literal_prohibited: "Enter a public publisher URL with a domain name.",
+  capacity_reached: "The desk is handling other runs. Wait a moment and try again.",
+  daily_run_limit: "This workspace has reached its daily run limit.",
+  invalid_input: "Check the input and try again.",
+};
 async function request(path, body, background = false) {
   const options = {
     headers: { Accept: "application/json" },
@@ -86,14 +110,17 @@ async function request(path, body, background = false) {
       body: JSON.stringify(body),
     });
   if (background) options.headers.Prefer = "respond-async";
-  const res = await fetch(path, options);
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch {
+    throw new Error("The desk could not be reached. Check the connection and try again.");
+  }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const error = new Error(
-      typeof data?.error === "string"
-        ? data.error
-        : "Request failed (" + res.status + ").",
-    );
+    const message = Object.hasOwn(requestErrors, data?.error) ? requestErrors[data.error] :
+      "The desk could not finish that request. Try again in a moment.";
+    const error = new Error(message);
     error.status = res.status;
     throw error;
   }
@@ -112,6 +139,7 @@ async function busy(message, fn, resultSelector) {
   let completed = false;
   try {
     await fn();
+    if (state.page === "portfolio" && !state.portfolio && !state.filingWatch) await fetchPortfolio();
     completed = true;
     noticeText("");
   } catch (e) {
@@ -164,20 +192,23 @@ async function loadRun(run) {
   state.selectedSymbol = run.symbol || "INFY";
   state.parent = null;
   state.portfolio = null;
-  state.forecasts = await request("/api/forecasts?event=" + encodeURIComponent(run.result?.forecast?.event_id || ""));
+  state.filingWatch = null;
   state.runs = [run, ...state.runs.filter((x) => x.id !== run.id)].slice(0, 25);
-  if (run.parent_id)
-    state.parent = await request(
-      "/api/runs/" + encodeURIComponent(run.parent_id),
-    );
+  const [forecasts, parent] = await Promise.allSettled([
+    run.result?.forecast?.event_id ? request("/api/forecasts?event=" + encodeURIComponent(run.result.forecast.event_id)) : null,
+    run.parent_id ? request("/api/runs/" + encodeURIComponent(run.parent_id)) : null,
+  ]);
+  state.forecasts = forecasts.status === "fulfilled" ? forecasts.value : null;
+  state.parent = parent.status === "fulfilled" ? parent.value : null;
 }
 function startRun(mode) {
+  if (mode === "fixture" && companyFor(state.selectedSymbol).fixture_available === false) return;
   busy(
     "Collecting " +
       (mode === "live" ? "live sources" : "the fixture snapshot") +
       " and running the desk…",
     async () => {
-      await loadRun(await request("/api/runs", { mode, symbol: mode === "fixture" ? "INFY" : state.selectedSymbol }, true));
+      await loadRun(await request("/api/runs", { mode, symbol: state.selectedSymbol }, true));
       location.hash = "research";
     },
   );
@@ -206,7 +237,7 @@ function runMeta() {
         "div",
         "meta",
         runTag(),
-        el("span", "", label(r.status)),
+        el("span", "", r.status === "degraded" && r.result?.filing_outlook ? "Filing research ready" : label(r.status)),
         el("span", "", "Run created · " + fmtTime(r.created_at)),
         r.knowledge_cutoff
           ? el("span", "", (r.parent_id ? "Baseline cutoff · " : "Evidence cutoff · ") + fmtTime(r.knowledge_cutoff))
@@ -342,6 +373,34 @@ function historySelect() {
   };
   return sel;
 }
+function outlookCard(outlook, canOpenWatchlist) {
+  if (!outlook) return el("article", "forecast filing-outlook",
+    over("Annual filing outlook"), p("This report needs two comparable annual figures. Refresh research to check the latest statements."));
+  const past = outlook.historical_check;
+  return el("article", "forecast filing-outlook",
+    over("Annual filing outlook"),
+    el("h2", "", outlook.metric_label),
+    el("div", "prob", filingAmount(outlook.projected_value, outlook.unit, true)),
+    p(`Trend estimate for the year ending ${outlook.target_end}`),
+    small(`Latest reported figure · ${filingAmount(outlook.latest_value, outlook.unit, true)} · ${outlook.reference_end}`),
+    small(outlook.scenario_applied ? `Scenario assumption · ${pct(outlook.applied_growth)} annual growth` :
+      `If the latest reported annual change (${pct(outlook.historical_growth)}) repeats`),
+    outlook.years > 1 ? small(`The latest covered filing is ${outlook.years} fiscal years before the target.`) : null,
+    evidenceLinks(outlook.evidence_ids),
+    audit("Reproduce filing outlook", valueNode({
+      reporting_basis: outlook.basis, prior_filing: outlook.prior_end,
+      prior_amount: filingAmount(outlook.prior_value, outlook.unit),
+      latest_amount: filingAmount(outlook.latest_value, outlook.unit),
+      formula: "Latest amount × (1 + annual growth rate) ^ years to target",
+      annual_growth: pct(outlook.applied_growth), years_to_target: outlook.years,
+      projected_amount: filingAmount(outlook.projected_value, outlook.unit),
+    })),
+    past ? audit("Check against a past filing",
+      p(`The same calculation estimates ${filingAmount(past.projected_value, outlook.unit, true)} for the year ended ${past.period_end}. The reported figure was ${filingAmount(past.reported_value, outlook.unit, true)}.`),
+      small(past.error === 0 ? "The estimate matched the report." : `The estimate was ${pct(Math.abs(past.error))} ${past.error > 0 ? "above" : "below"} the report. This uses published historical figures.`),
+      evidenceLinks(past.evidence_ids)) : null,
+    canOpenWatchlist ? viewLink("Open filing watchlist", "portfolio") : null);
+}
 function research() {
   const r = state.run;
   const company = companyFor(r?.symbol || state.selectedSymbol);
@@ -364,10 +423,24 @@ function research() {
   }
   selectCompany.value = state.selectedSymbol;
   selectCompany.disabled = state.busy;
-  selectCompany.onchange = () => { state.selectedSymbol = selectCompany.value; };
+  const demo = button("Run synthetic demo", () => startRun("fixture"));
+  const refresh = button("Refresh live research", () => startRun("live"), true);
+  const labelActions = () => {
+    const instrument = companyFor(state.selectedSymbol);
+    const name = instrument.name;
+    demo.hidden = instrument.fixture_available === false;
+    demo.disabled = state.busy || demo.hidden;
+    demo.setAttribute("aria-label", `Run synthetic demo for ${name}`);
+    refresh.setAttribute("aria-label", `Refresh live research for ${name}`);
+  };
+  selectCompany.onchange = () => {
+    state.selectedSymbol = selectCompany.value;
+    labelActions();
+  };
+  labelActions();
   const head = heading(
-    "NSE · " + company.symbol + (company.sector ? " · " + company.sector : ""),
-    company.name,
+    r ? "NSE · " + company.symbol + (company.sector ? " · " + company.sector : "") : "NSE-listed companies",
+    r ? company.name : "Company research",
     runMeta(),
     el(
       "div",
@@ -375,8 +448,8 @@ function research() {
       el("label", "company-select", el("span", "small",
         state.instruments.length + (state.instruments.length === 1 ? " listed company" : " listed companies")), selectCompany),
       historySelect(),
-      button("Run Infosys fixture", () => startRun("fixture")),
-      button("Refresh live research", () => startRun("live"), true),
+      demo,
+      refresh,
     ),
   );
   if (!r)
@@ -387,13 +460,19 @@ function research() {
         "empty",
         state.busy
           ? "Opening the research desk…"
-          : "Start a research run to inspect a company dossier.",
+          : "Choose a company and run live research to inspect its filings and build a filing outlook.",
       ),
     ];
   const res = r.result || {},
     j = res.judge || {},
     f = res.forecast || {},
     risk = res.risk || {};
+  const synthetic = r.mode === "fixture" || r.origin_mode === "fixture";
+  if (["cancelled", "failed", "timed_out"].includes(r.status)) {
+    const message = r.status === "cancelled" ? "Research was cancelled. You can start a new run when ready." :
+      "Research stopped before the report was ready. Refresh live research to try again.";
+    return [head, panel(p(message))];
+  }
   const prob = Number.isFinite(f.p_outperform)
     ? pct(f.p_outperform)
     : "Withheld";
@@ -406,7 +485,7 @@ function research() {
   const forecast = el(
     "article",
     "forecast",
-    over("Forecast · 20 NSE sessions"),
+    over(synthetic ? "Synthetic forecast · 20 simulated sessions" : "Forecast · 20 NSE sessions"),
     el("div", "prob", prob),
     p("Chance of outperforming the NIFTY 50"),
     Number.isFinite(f.p_outperform)
@@ -414,6 +493,7 @@ function research() {
       : null,
     track,
     small(f.reason || "The forecast is unavailable."),
+    synthetic ? small("The demo uses the same invented financials and market assumptions for every company.") : null,
     small("Method · " + label(f.method || "unavailable")),
     Number.isFinite(f.weight_sensitivity?.low) && Number.isFinite(f.weight_sensitivity.high)
       && Number.isFinite(f.weight_sensitivity.max_weight_shift)
@@ -471,23 +551,6 @@ function research() {
   );
   return [
     head,
-    r.error
-      ? el(
-          "div",
-          "notice-text",
-          "Research could not finish · " + label(r.error.code),
-        )
-      : null,
-    arr(r.source_issues).length
-      ? panel(
-          over("Source coverage"),
-          el(
-            "ul",
-            "",
-            r.source_issues.map((issue) => el("li", "", issue)),
-          ),
-        )
-      : null,
     res.scenario_premise
       ? el(
           "div",
@@ -505,7 +568,7 @@ function research() {
         el("h2", "", j.thesis || "A thesis is unavailable for this run."),
         viewLink("Challenge this thesis →", "challenge"),
       ),
-      forecast,
+      synthetic ? forecast : outlookCard(res.filing_outlook, r.mode === "live"),
     ),
     section("Reading the thesis"),
     el(
@@ -550,12 +613,15 @@ function research() {
       : el("div", "empty", "No source records in this run."),
     section(
       "Analyst perspectives",
-      el("span", "small", label(res.model_status)),
+      analysts.length ? el("span", "small", label(res.model_status)) : null,
     ),
     analysts.length
       ? el("div", "grid", analysts)
-      : el("div", "empty", "No analyst outputs are available."),
+      : el("div", "empty", res.filing_outlook
+        ? "The filing outlook is ready. Refresh live research to retry the analyst debate."
+        : "Refresh live research to retry the analyst debate."),
     section("Research audit"),
+    arr(r.source_issues).length ? audit("Source coverage", el("ul", "", r.source_issues.map(issue => el("li", "", issue)))) : null,
     audit(
       "Published claims",
       claims.length
@@ -580,7 +646,8 @@ function research() {
         ),
       ),
     ),
-    audit("Forecast assumptions and contract", valueNode(f)),
+    !synthetic && Number.isFinite(f.p_outperform) ? forecast : null,
+    synthetic || Number.isFinite(f.p_outperform) ? audit("Market forecast assumptions and contract", valueNode(f)) : null,
     res.scoreboard
       ? audit("Forecast eligibility in this run", valueNode(res.scoreboard))
       : null,
@@ -636,32 +703,54 @@ function ledgerTable(title, columns, rows, fallback) {
     ),
   );
 }
+function usesFilingWatch() {
+  const run = state.run;
+  return !run || (run.mode === "live" && ((run.symbol || "INFY") !== "INFY" || !run.result?.forecast?.reference));
+}
 function portfolio() {
   const a = state.portfolio;
-  const company = companyFor(state.run?.symbol);
-  const researchOnly = state.run?.mode === "live" && company.symbol !== "INFY";
+  const fallbackWatch = usesFilingWatch();
   const head = heading(
-    "Paper account",
-    "Paper portfolio",
+    fallbackWatch ? "Research portfolio" : "Paper account",
+    fallbackWatch ? "Filing watchlist" : "Paper portfolio",
     el(
       "div",
       "meta",
       tag(
-        state.run?.mode === "fixture"
+        fallbackWatch ? "Annual filings" : state.run?.mode === "fixture"
           ? "Isolated fixture account"
           : state.run?.parent_id
             ? "Comparison proposal only"
-            : researchOnly
-              ? company.symbol + " · Research only"
             : "Live paper account",
-        state.run?.mode !== "live" || researchOnly,
+        state.run?.mode !== "live",
       ),
-      "Virtual holdings and order history",
+      fallbackWatch ? "Follow the next comparable annual report" : "Virtual holdings and order history",
     ),
-    button("Refresh account", () =>
-      busy("Reading the paper account…", fetchPortfolio),
+    button(fallbackWatch ? "Refresh watchlist" : "Refresh account", () =>
+      busy(fallbackWatch ? "Reading your filing watchlist…" : "Reading the paper account…", fetchPortfolio),
     ),
   );
+  if (fallbackWatch) {
+    const watch = state.filingWatch;
+    const open = (id) => button("Open report", () => busy("Opening the saved filing report…", async () => {
+      await loadRun(await request("/api/runs/" + encodeURIComponent(id)));
+      location.hash = "research";
+    }));
+    const waiting = arr(watch?.watching), resolved = arr(watch?.resolved);
+    return [head,
+      state.busy && !watch ? small("Opening your watchlist…") : null,
+      !state.busy && !watch ? panel(p("The watchlist could not be loaded. Refresh to try again.")) : null,
+      watch ? ledgerTable("Filing watchlist", ["Company", "Annual measure", "Year ending", "Trend estimate", "Research"],
+        waiting.map(item => [companyFor(item.symbol).name, item.metric_label, item.target_end,
+          filingAmount(item.projected_value, item.unit, true), open(item.run_id)]),
+        "Run live research to add a company to your watchlist.") : null,
+      resolved.length ? section("Reported outcomes") : null,
+      resolved.length ? ledgerTable("Reported outcomes", ["Company", "Annual measure", "Year ending", "Trend estimate", "Reported", "Filing"],
+        resolved.map(item => [companyFor(item.symbol).name, item.metric_label, item.target_end,
+          filingAmount(item.projected_value, item.unit, true), filingAmount(item.actual_value, item.unit, true), open(item.outcome_run_id)]), "") : null,
+      viewLink("Open company research", "research"),
+    ];
+  }
   if (!a)
     return [
       head,
@@ -684,9 +773,6 @@ function portfolio() {
         viewLink("Inspect the change report", "challenge"),
       ),
     ];
-  if (researchOnly)
-    return [head, panel(p("Live paper execution is scoped to INFY. " + company.name + " is available for research and evidence challenges."),
-      viewLink("Open company research", "research"))];
   const orders = arr(a.orders),
     positions = arr(a.positions);
   const list = (records, fallback) =>
@@ -823,6 +909,14 @@ function changeView() {
         ].map(([t, v]) => el("div", "", small(t), p(v ?? "Unavailable"))),
       ),
     );
+  const forecastSummary = (forecast) => forecast?.status === "withheld"
+    ? "Withheld · " + (forecast.reason || "Forecast inputs unavailable")
+    : pct(forecast?.p_outperform);
+  const isSynthetic = (r.origin_mode || parent?.origin_mode || parent?.mode) === "fixture";
+  const projectedFiling = (run) => {
+    const outlook = run?.result?.filing_outlook;
+    return outlook ? `${filingAmount(outlook.projected_value, outlook.unit, true)} · ${outlook.target_end}` : "No comparable annual outlook";
+  };
   const changeHeading = section("Change report", runTag());
   const title = changeHeading.querySelector("h2");
   title.id = "change-report-heading";
@@ -838,7 +932,10 @@ function changeView() {
           small("Submission channel · " + label(r.challenge.kind)),
           r.challenge.kind === "pdf" ? small(r.challenge.completeness) : null,
           r.challenge.delta_timing ? small("Evidence availability · " + label(r.challenge.delta_timing)) : null,
-          arr(r.source_notices).length ? audit("Issuer notices", r.source_notices.map(evidenceItem)) : null,
+          arr(r.result?.judge?.applied_development_ids).length && !r.reused_decision
+            ? el("div", "record", small("Filing developments used in synthesis"), evidenceLinks(r.result.judge.applied_development_ids))
+            : null,
+          arr(r.source_notices).length ? audit("Publisher and issuer notices", r.source_notices.map(evidenceItem)) : null,
           arr(r.challenge.excluded).length ? audit("Excluded evidence", valueNode(r.challenge.excluded)) : null,
           arr(r.challenge.superseded).length ? audit("Retired evidence IDs", valueNode(r.challenge.superseded)) : null,
         )
@@ -871,9 +968,9 @@ function changeView() {
             r.result?.judge?.thesis,
           ),
           comparison(
-            "Probability",
-            pct(parent.result?.forecast?.p_outperform),
-            pct(r.result?.forecast?.p_outperform),
+            isSynthetic ? "Probability" : "Annual filing outlook",
+            isSynthetic ? forecastSummary(parent.result?.forecast) : projectedFiling(parent),
+            isSynthetic ? forecastSummary(r.result?.forecast) : projectedFiling(r),
           ),
           comparison(
             "Paper decision",
@@ -882,6 +979,7 @@ function changeView() {
           ),
         )
       : null,
+    !parent ? small("The saved baseline could not be opened. Reload to try again.") : null,
     viewLink("Inspect resulting research →", "research"),
   ];
 }
@@ -898,6 +996,8 @@ function challenge() {
       head,
       el("div", "empty", "Open a research run to create a comparison."),
     ];
+  if (!["succeeded", "degraded"].includes(r.status) || !r.result?.judge)
+    return [head, el("div", "empty", "Open a completed research report to create a comparison.")];
   const form = el("form", "panel");
   const method = el("select");
   for (const [k, v] of Object.entries(methods)) {
@@ -915,8 +1015,14 @@ function challenge() {
     const k = method.value;
     if (k === "remove") {
       const input = el("select");
+      input.required = true;
+      const placeholder = el("option", "", "Choose an evidence record");
+      placeholder.value = "";
+      input.append(placeholder);
       for (const i of arr(r.items)) {
-        const op = el("option", "", i.title);
+        const when = i.period_end || i.session || fmtTime(i.observed_at);
+        const details = [when, i.metric && label(i.metric), i.title, i.kind === "news" && i.locator];
+        const op = el("option", "", details.filter(Boolean).join(" · "));
         op.value = i.id;
         input.append(op);
       }
@@ -977,6 +1083,8 @@ function challenge() {
             "For a numeric fixture comparison, enter a shift such as “stock return -5 percentage points”.",
           ),
         );
+      else if (k === "hypothetical" && r.result?.filing_outlook)
+        fields.append(small("To change the filing estimate, enter an annual growth shift such as “growth -5 percentage points”."));
     }
   }
   method.onchange = () => {
@@ -1033,7 +1141,7 @@ function render() {
     else a.removeAttribute("aria-current");
   });
   const titles = {research: companyFor(state.run?.symbol || state.selectedSymbol).name + " research",
-    challenge: "Challenge this thesis", portfolio: "Paper portfolio"};
+    challenge: "Challenge this thesis", portfolio: usesFilingWatch() ? "Filing watchlist" : "Paper portfolio"};
   document.title = titles[state.page] + " · PRAMAAN";
   screen.replaceChildren(
     ...{ research, challenge, portfolio }
@@ -1043,6 +1151,14 @@ function render() {
   );
 }
 async function fetchPortfolio() {
+  if (usesFilingWatch()) {
+    try {
+      state.filingWatch = await request("/api/filing-watch");
+    } catch {
+      state.filingWatch = null;
+    }
+    return;
+  }
   const query =
     state.run && (state.run.mode !== "live" || (state.run.symbol || "INFY") !== "INFY")
       ? "?run_id=" + encodeURIComponent(state.run.id)
@@ -1062,7 +1178,7 @@ window.addEventListener("hashchange", () => {
     showEvidence(state.pendingEvidence);
   }
   state.pendingEvidence = null;
-  if (state.page === "portfolio" && !state.portfolio && !state.busy)
+  if (state.page === "portfolio" && !state.portfolio && !state.filingWatch && !state.busy)
     busy("Opening the paper account…", fetchPortfolio);
 });
 async function init() {
@@ -1082,8 +1198,6 @@ async function init() {
         sessionStorage.removeItem("pramaan.run");
       }
     }
-    if (!state.run)
-      await loadRun(await request("/api/runs", { mode: "fixture" }, true));
     if (location.hash === "#portfolio") await fetchPortfolio();
   } catch (e) {
     noticeText(e.message);

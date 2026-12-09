@@ -1,7 +1,8 @@
 """Research coordinator for source-admitted items. Challenge text is a separate branch input."""
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
 
 from .debate import debate
 from .evaluation import scoreboard
@@ -9,7 +10,7 @@ from .forecast import event, identifier, withheld
 from .model import Model, ModelUnavailable, run_usage
 from sources.market import may_send_to_model
 
-PROMPT_VERSION = "constrained-debate-v4"
+PROMPT_VERSION = "constrained-debate-v5"
 KINDS = {"filing", "price", "benchmark", "calendar", "news", "sentiment", "valuation", "cashflow"}
 TOPICS = (
     ("Business and revenue drivers", {"business"}),
@@ -22,6 +23,7 @@ TOPICS = (
     ("News coverage and sentiment", {"news", "sentiment"}),
 )
 SHIFT = re.compile(r"stock return\s+([+-]\d{1,2}(?:\.\d{1,2})?)\s+percentage points?\.?", re.I)
+FILING_SHIFT = re.compile(r"(?:annual )?growth\s+([+-]\d{1,2}(?:\.\d{1,2})?)\s+percentage points?\.?", re.I)
 
 
 def admitted(items, mode):
@@ -129,6 +131,62 @@ def annual_change(items, metric):
                             "input_unit": current["unit"], "output_unit": "percent", "value": str(change)}}
 
 
+def filing_outlook(items, symbol, as_of, scenario=None):
+    """Project an annual filing metric from two comparable published periods."""
+    if not as_of:
+        return None
+    cutoff = datetime.fromisoformat(as_of).astimezone(ZoneInfo("Asia/Kolkata")).date()
+    annual = []
+    for row in items:
+        if not row.get("fixture") and row["kind"] == "filing" and row.get("period_start") and row.get("period_end"):
+            try:
+                start, end = (date.fromisoformat(row[key]) for key in ("period_start", "period_end"))
+            except ValueError:
+                continue
+            if 360 <= (end - start).days <= 371 and end <= cutoff:
+                annual.append(row)
+    by_id = {row["id"]: row for row in annual}
+    for metric in ("revenue", "net_interest_revenue", "net_profit"):
+        change = annual_change(annual, metric)
+        if change is None:
+            continue
+        prior, current = (by_id[key] for key in change["evidence_ids"])
+        try:
+            base_end = date.fromisoformat(current["period_end"])
+            target_end = base_end.replace(year=cutoff.year)
+            if target_end <= cutoff:
+                target_end = base_end.replace(year=cutoff.year + 1)
+            years = target_end.year - base_end.year
+            target_start = date.fromisoformat(current["period_start"]).replace(
+                year=date.fromisoformat(current["period_start"]).year + years)
+        except ValueError:
+            continue
+        if not 1 <= years <= 3:
+            continue
+        recent = Decimal(current["value"])
+        historical = Decimal(change["calculation"]["value"]) / 100
+        match = FILING_SHIFT.fullmatch(scenario.strip()) if scenario else None
+        applied = historical + Decimal(match.group(1)) / 100 if match else historical
+        identity = {key: current[key] for key in ("metric", "basis", "unit", "currency")}
+        label = current.get("metric_label") or metric.replace("_", " ").capitalize()
+        track = dict(symbol=symbol, **identity, metric_label=label, reference_end=current["period_end"],
+                     prior_end=prior["period_end"], target_start=str(target_start), target_end=str(target_end), years=years,
+                     latest_value=str(recent), prior_value=prior["value"], historical_growth=float(historical),
+                     applied_growth=float(applied), projected_value=str(recent * (1 + applied) ** years) if applied >= -1 else None,
+                     scenario_applied=bool(match), evidence_ids=change["evidence_ids"], method="repeat-annual-growth-v1")
+        track["event_id"] = identifier("filing-outlook-v1", symbol, identity, current["period_end"], str(target_end))
+        past = annual_change([row for row in annual if row["period_end"] <= prior["period_end"]], metric)
+        if past and past["evidence_ids"][-1] == prior["id"] and recent > 0:
+            previous_actual = Decimal(prior["value"])
+            previous_growth = Decimal(past["calculation"]["value"]) / 100
+            projected = previous_actual * (1 + previous_growth)
+            track["historical_check"] = dict(period_end=current["period_end"], projected_value=str(projected),
+                                              reported_value=str(recent), error=float((projected - recent) / recent),
+                                              evidence_ids=[*past["evidence_ids"], current["id"]])
+        return track
+    return None
+
+
 def financial_ratios(items):
     """Pair statement rows only within the same issuer, reporting basis and filing vintage."""
     ratios = [
@@ -197,7 +255,7 @@ def claims_for(items):
     return claims
 
 
-def analyze(items, mode, scenario=None, *, verify_fixture_model=False, symbol="INFY"):
+def analyze(items, mode, scenario=None, *, verify_fixture_model=False, symbol="INFY", as_of=None):
     if verify_fixture_model and mode != "fixture":
         raise ValueError("Live model verification uses isolated fixture mode")
     if mode not in {"live", "fixture", "hypothetical"}:
@@ -213,6 +271,7 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False, symbol="I
     items = active_observations(admitted(company_items, mode))
     fixture = bool(items) and all(i["fixture"] for i in items)
     claims = claims_for(items)
+    outlook = filing_outlook(items, symbol, as_of, scenario) if not fixture else None
     model = None
     dossier = []
     for topic, kinds in TOPICS:
@@ -226,6 +285,8 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False, symbol="I
               "judge": {"thesis": "The desk could not complete a supported thesis.", "objection": "Independent synthesis is unavailable.",
                         "change_condition": "Restore the missing source or model and run again.", "evidence_ids": []},
               "limitations": limitations, "model_calls": []}
+    if outlook:
+        result["filing_outlook"] = outlook
     try:
         # A bulletin can support a coverage discussion while the filing is missing.
         # Keep news and tone out of prospective forecast premises.
@@ -245,12 +306,14 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False, symbol="I
         if not debate_items:
             raise ValueError("No admissible source passages are available to the research adapter.")
         context = [{k: i[k] for k in ("id", "kind", "text")} for i in debate_items]
+        developments = [record for item, record in zip(debate_items, context)
+                        if item["kind"] == "filing" and item.get("reviewed_development") is True]
         growth = next((c for c in claims if "prior" in c.get("calculation", {})), None)
         cash_claims = [c for c in claims if "operating_cash_flow" in c.get("calculation", {})]
         ends = {i["id"]: i.get("period_end", "") for i in debate_items}
         latest_cash = max(cash_claims, key=lambda c: ends.get(c["evidence_id"], ""), default=None)
         analysts, cross, judge, outcomes = debate(context, scenario, model, growth if model else None,
-                                                   latest_cash if model else None)
+                                                   latest_cash if model else None, developments)
         if fixture and model is None:
             change = Decimal(growth["calculation"]["value"]) if growth else None
             weights = [.50, .15, .35]
@@ -303,12 +366,21 @@ def analyze(items, mode, scenario=None, *, verify_fixture_model=False, symbol="I
             result["model_calls"] = model.log
             result["model_usage"] = run_usage(model.log)
     forecast = result["forecast"]
-    eligible = (symbol == "INFY" and forecast["status"] == "pending" and forecast["expected_stock_return"] > 0
+    if outlook and forecast["status"] == "withheld":
+        if not result["judge"]["evidence_ids"]:
+            result["judge"] = dict(thesis="The filing outlook carries the latest comparable annual change forward.",
+                                   objection="One annual change can reflect a temporary factor.",
+                                   change_condition="Revisit when the next comparable statement is published.",
+                                   evidence_ids=outlook["evidence_ids"])
+        if model and result["analysts"]:
+            result["status"] = "succeeded"
+    eligible = ((fixture or symbol == "INFY") and forecast["status"] == "pending" and forecast["expected_stock_return"] > 0
                 and forecast["expected_downside"] < .03 and forecast["p_outperform"] > .5)
     reason = ("Positive modeled return, an outperformance edge and expected downside below the 3% screening threshold. "
               "The account must still pass position, liquidity and stress checks." if eligible else
+              "Track the company through its next annual filing. The outlook does not set a paper order." if outlook and forecast["status"] == "withheld" else
               forecast["reason"] if forecast["status"] == "withheld" else
-              "Live paper execution is currently scoped to INFY." if symbol != "INFY" else
+              "Live paper execution is currently scoped to Infosys." if not fixture and symbol != "INFY" else
               "The assumed return, relative edge or modeled downside does not clear the research screen.")
     result["risk"] = {"action": "PROPOSE" if eligible else "NO_ACTION", "reason": reason,
                       "stage": "research eligibility", "policy_version": "research-screen-v1"}

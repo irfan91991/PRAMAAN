@@ -1,6 +1,6 @@
 # Fixture paper accounting
 
-The ordinary Infosys fixture makes one isolated purchase when its research screen passes. To exercise the same pipeline with corporate actions, run `python3 -m desk.paper`. It creates a separate fixture run, applies a simulated two-for-one split and an immediate INR 1 per-share dividend, and prints the portfolio with its audit trail. A smoke run produced one fill, 132 post-split shares and INR 999,880.49 closing NAV. Live execution still requires a permitted market-data feed, trading-session data and corporate-action observations.
+Each company's synthetic demo makes an isolated purchase when its research screen passes. The demos use shared invented data with distinct instrument and order identities. To exercise the Infosys fixture with corporate actions, run `python3 -m desk.paper`. It creates a separate run, applies a simulated two-for-one split and an immediate INR 1 per-share dividend, and prints the portfolio with its audit trail. A smoke run produced one fill, 132 post-split shares and INR 999,880.49 closing NAV. Live Infosys execution requires a permitted market-data feed, trading-session data and corporate-action observations.
 
 ## Multi-instrument rehearsal
 

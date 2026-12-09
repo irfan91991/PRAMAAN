@@ -25,6 +25,24 @@ def inputs(fixture=True):
 
 
 class ResearchTests(unittest.TestCase):
+    def test_filing_outlook_keeps_market_and_fixture_inputs_separate(self):
+        from research.engine import filing_outlook
+
+        rows = [dict(row, period_start=row["period_end"][:4] + "-01-01", period_end=row["period_end"][:4] + "-12-31")
+                for row in inputs(fixture=False) if row.get("metric") == "revenue"]
+        early = "2026-10-02T12:00:00Z"
+        self.assertIsNone(filing_outlook(rows, "INFY", early))
+        as_of = "2027-04-02T12:00:00Z"
+        base = filing_outlook(rows, "INFY", as_of)
+        self.assertEqual((base["target_start"], base["target_end"], base["years"]), ("2027-01-01", "2027-12-31", 1))
+        self.assertAlmostEqual(float(base["projected_value"]), 110.25)
+        changed = filing_outlook(rows, "INFY", as_of, "growth -5 percentage points")
+        self.assertEqual(changed["event_id"], base["event_id"])
+        self.assertEqual(float(changed["projected_value"]), 105)
+        self.assertIsNone(filing_outlook([dict(row, fixture=True) for row in rows], "INFY", as_of))
+        later = filing_outlook(rows, "INFY", "2028-02-01T12:00:00Z")
+        self.assertEqual((later["target_end"], later["years"]), ("2028-12-31", 2))
+
     def test_fixture(self):
         result = analyze(inputs(), "fixture")
         self.assertEqual(result["status"], "fixture", result["limitations"])

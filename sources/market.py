@@ -8,9 +8,12 @@ import re
 import stat
 from urllib.parse import urlsplit
 
+from .company_filings import COMPANIES
+
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
-PRODUCTS = {"XNSE:INFY:EQ", "NIFTY 50:PRICE", "XNSE:EQUITY_CALENDAR"}
+SHARED_PRODUCTS = {"NIFTY 50:PRICE", "XNSE:EQUITY_CALENDAR"}
+PRODUCTS = SHARED_PRODUCTS | {"XNSE:INFY:EQ"}
 REQUIRED_USES = {"current_session", "public_display", "retained_report_display", "research_storage", "paper_simulation"}
 MAX_BYTES = 128 * 1024
 
@@ -62,10 +65,11 @@ def _stamp(instant):
     return instant.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def _policy(policy, now):
+def _policy(policy, now, symbol="INFY"):
     _require(policy["schema"] == "market-rights-v1" and _instant(policy["valid_from"]) <= now < _instant(policy["valid_until"]),
              "Market data rights are inactive")
-    _require(PRODUCTS <= set(policy["products"]) and REQUIRED_USES <= set(policy["uses"]),
+    products = SHARED_PRODUCTS | {f"XNSE:{symbol}:EQ"}
+    _require(products <= set(policy["products"]) and REQUIRED_USES <= set(policy["uses"]),
              "Market rights do not cover all required products and uses")
     _text(policy["agreement_ref"])
     _text(policy["provider"])
@@ -117,15 +121,24 @@ def _calendar(calendar, now, produced):
     return sessions, latest, closes[latest], available, closes[sessions[len(completed)]], closes[target]
 
 
-def _snapshot(policy, bundle, sha, now):
-    _policy(policy, now)
+def _snapshot(policy, bundle, sha, now, symbol):
+    _policy(policy, now, symbol)
     _require(bundle["schema"] == "market-reference-v1" and bundle["kind"] == "observed" and bundle["fixture"] is False
              and (bundle["provider"], bundle["agreement_ref"]) == (policy["provider"], policy["agreement_ref"]),
              "Unexpected market bundle origin or agreement")
     produced = _instant(bundle["produced_at"])
     _require(now - timedelta(hours=24) <= produced <= now, "Stale or future market bundle")
     cal = bundle["calendar"]
-    for record in (cal, bundle["stock"], bundle["benchmark"]):
+    if "stocks" in bundle:
+        _require("stock" not in bundle, "Choose one stock format, stock or stocks.")
+        stocks = bundle["stocks"]
+        _require(isinstance(stocks, dict) and symbol in stocks, f"Market bundle has no close for {symbol}.")
+        stock = stocks[symbol]
+    else:
+        stock = bundle.get("stock")
+        _require(isinstance(stock, dict) and stock.get("symbol") == symbol, f"Market bundle has no close for {symbol}.")
+    benchmark = bundle["benchmark"]
+    for record in (cal, stock, benchmark):
         _source(record, policy["source_host"])
     sessions, latest, close, calendar_available, next_close, maturity_close = _calendar(cal, now, produced)
     recipients = sorted(set(policy.get("model_recipients", []))) if "external_model_processing" in policy["uses"] else []
@@ -133,7 +146,7 @@ def _snapshot(policy, bundle, sha, now):
                   market_rights_schema="market-rights-v1", source_host=policy["source_host"],
                   permission_scopes=sorted(set(policy["uses"]) & (REQUIRED_USES | {"external_model_processing"})),
                   approval_valid_until=policy["valid_until"], model_recipients=recipients,
-                  source_sha256=sha, retrieved_at=_stamp(now), bundle_produced_at=_stamp(produced),
+                  source_sha256=sha, retrieved_at=_stamp(now), bundle_produced_at=_stamp(produced), market_symbol=symbol,
                   shareable_with_model=os.getenv("PRAMAAN_MODEL_PROVIDER", "gemini").lower().strip() in recipients)
     result = []
     def evidence(kind, record, **fields):
@@ -141,16 +154,15 @@ def _snapshot(policy, bundle, sha, now):
         return dict(common, kind=kind, id="market-" + hashlib.sha256(canonical.encode()).hexdigest(),
                     url=record["url"], locator=record["locator"], **fields)
 
-    for key, kind, symbol, unit, convention in (
-        ("stock", "price", "INFY", "INR", "official unadjusted close"),
-        ("benchmark", "benchmark", "NIFTY 50", "points", "price index close"),
+    for row, kind, ticker, unit, convention in (
+        (stock, "price", symbol, "INR", "official unadjusted close"),
+        (benchmark, "benchmark", "NIFTY 50", "points", "price index close"),
     ):
-        row = bundle[key]
         _require((row["symbol"], row["unit"], row["convention"], row["session"]) ==
-                 (symbol, unit, convention, latest), "Incorrect market instrument, units, convention or session")
+                 (ticker, unit, convention, latest), "Incorrect market instrument, units, convention or session")
         if kind == "price":
             _require(row["exchange"] == "XNSE" and row["series"] == "EQ" and
-                     row["isin"] == "INE009A01021" and row["adjustment_basis"] == "split_bonus_factors_at_resolution",
+                     row["isin"] == COMPANIES[symbol]["isin"] and row["adjustment_basis"] == "split_bonus_factors_at_resolution",
                      "Incorrect stock identity or adjustment basis")
         else:
             _require(row["administrator"] == "NSE Indices Limited", "Incorrect benchmark administrator")
@@ -162,8 +174,8 @@ def _snapshot(policy, bundle, sha, now):
         identity = ({"exchange": row["exchange"], "series": row["series"], "isin": row["isin"],
                      "adjustment_basis": row["adjustment_basis"]} if kind == "price" else
                     {"administrator": row["administrator"]})
-        result.append(evidence(kind, row, title=f"{symbol} · {convention}",
-            text=f"{symbol} closed at {raw_value} {unit} for {latest}.", symbol=symbol, currency=unit,
+        result.append(evidence(kind, row, title=f"{ticker} · {convention}",
+            text=f"{ticker} closed at {raw_value} {unit} for {latest}.", symbol=ticker, currency=unit,
             convention=convention, session=latest, value=raw_value, observed_at=_stamp(observed),
             available_at=_stamp(available), split_bonus_compatible=kind == "price", **identity))
     result.append(evidence("calendar", cal, title="NSE equities session calendar",
@@ -182,7 +194,7 @@ def may_send_to_model(item, now=None):
         return False
     try:
         policy, _ = _read_file(os.environ["PRAMAAN_MARKET_POLICY_FILE"])
-        _policy(policy, now or datetime.now(timezone.utc))
+        _policy(policy, now or datetime.now(timezone.utc), item.get("market_symbol", "INFY"))
         recipient = os.getenv("PRAMAAN_MODEL_PROVIDER", "gemini").lower().strip()
         return ("external_model_processing" in policy["uses"] and
                 recipient in policy["model_recipients"] and recipient in item.get("model_recipients", []) and
@@ -191,8 +203,9 @@ def may_send_to_model(item, now=None):
         return False
 
 
-def collect_reference(now=None):
+def collect_reference(now=None, *, symbol="INFY"):
     """All three records are admitted together. Paths are set only in server configuration."""
+    _require(symbol in COMPANIES, "Unsupported market instrument")
     policy_file = os.getenv("PRAMAAN_MARKET_POLICY_FILE")
     bundle_file = os.getenv("PRAMAAN_MARKET_BUNDLE_FILE")
     if not (policy_file and bundle_file):
@@ -200,7 +213,7 @@ def collect_reference(now=None):
     try:
         policy, _ = _read_file(policy_file)
         bundle, sha = _read_file(bundle_file)
-        return _snapshot(policy, bundle, sha, now or datetime.now(timezone.utc))
+        return _snapshot(policy, bundle, sha, now or datetime.now(timezone.utc), symbol)
     except MarketUnavailable:
         raise
     except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError, AttributeError):

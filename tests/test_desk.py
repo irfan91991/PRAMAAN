@@ -23,8 +23,8 @@ class DeskCase(unittest.TestCase):
         storage.migrate()
         self.workspace = storage.session(None)
 
-    def run_fixture(self):
-        run = storage.create(self.workspace,"fixture")
+    def run_fixture(self, symbol="INFY"):
+        run = storage.create(self.workspace,"fixture",symbol=symbol)
         workflow.execute(self.workspace,run)
         return storage.get(self.workspace,run["id"])
 
@@ -59,6 +59,56 @@ class DeskCase(unittest.TestCase):
         self.assertIn("forecast",revised["changes"])
         self.assertEqual(revised["knowledge_cutoff"],base["knowledge_cutoff"])
         self.assertGreater(revised["delta_cutoff"],base["knowledge_cutoff"])
+
+    def test_filing_watch_compares_only_later_matching_live_reports(self):
+        from desk import filing_watch
+        from sources.issuer_disclosures import collect
+
+        rows = collect("TCS")
+        with patch.object(storage, "now", return_value="2026-12-10T00:00:00+00:00"), \
+             patch("sources.provider.collect_detailed", return_value=(rows, [])), \
+             patch.dict(os.environ, {"GEMINI_API_KEY": "", "OPENAI_API_KEY": ""}):
+            live = storage.create(self.workspace,"live",symbol="TCS")
+            workflow.execute(self.workspace,live)
+        before = filing_watch.review(self.workspace)
+        self.assertEqual(len(before["watching"]),1)
+        self.assertEqual(filing_watch.review(storage.session(None)), {"watching": [], "resolved": []})
+        pointer = before["watching"][0]
+        source = next(row for row in rows if row["id"] == pointer["evidence_ids"][-1])
+        later = dict(source, id="outcome", value="275000", period_start=pointer["target_start"],
+                     period_end=pointer["target_end"], observed_at="2027-04-25T00:00:00Z")
+        with patch.object(storage,"now",return_value="2027-04-26T00:00:00+00:00"):
+            checked = storage.create(self.workspace,"live",symbol="TCS")
+            checked["items"] = [dict(later, unit="USD")]
+            storage.save(checked,"succeeded","finished")
+            self.assertEqual(filing_watch.review(self.workspace),before)
+            actual = storage.create(self.workspace,"live",symbol="TCS")
+            actual["items"] = [later]
+            storage.save(actual,"succeeded","finished")
+            after = filing_watch.review(self.workspace)
+        self.assertEqual(after["watching"],[])
+        self.assertEqual(after["resolved"][0]["actual_value"], "275000")
+        self.assertEqual(after["resolved"][0]["outcome_run_id"],actual["id"])
+
+    def test_all_company_demos_isolate_forecasts_fills_and_amendments(self):
+        from sources.company_filings import COMPANIES
+        live = storage.portfolio(self.workspace)
+        for symbol in COMPANIES:
+            with self.subTest(symbol=symbol):
+                base = self.run_fixture(symbol)
+                forecast = base["result"]["forecast"]
+                self.assertEqual(base["status"], "succeeded")
+                self.assertEqual(forecast["reference"]["company"], symbol)
+                self.assertFalse(forecast["performance_eligible"])
+                account = paper.snapshot(self.workspace, base["id"])
+                self.assertEqual([fill["symbol"] for fill in account["ledger"]], [symbol])
+                url = f"https://issuer.example/{'infosys' if symbol == 'INFY' else symbol.lower()}/amendment-1"
+                branch = self.fork(base, "url", url)
+                self.assertEqual(branch["challenge"]["decision"], "corroborated")
+                self.assertLess(branch["result"]["forecast"]["p_outperform"], forecast["p_outperform"])
+                self.assertEqual(paper.snapshot(self.workspace, base["id"]), account)
+                self.assertIsNone(paper.snapshot(self.workspace, branch["id"])["cash_inr"])
+        self.assertEqual(storage.portfolio(self.workspace), live)
 
     def test_live_revision_reuse_and_recomputation_are_excluded(self):
         # Construct a prospective baseline without contacting the model or a data vendor.

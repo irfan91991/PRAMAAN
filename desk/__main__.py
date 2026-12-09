@@ -11,19 +11,19 @@ def main():
     parser.add_argument("command", choices=["serve","migrate","fixture","live-smoke","paper-step","paper-reset","paper-mark"])
     parser.add_argument("run_id", nargs="?", help="Root live research run for paper-step")
     parser.add_argument("--reason", help="Operator reason for a defensive reset")
-    parser.add_argument("--symbol", default="INFY", help="NSE symbol for live-smoke")
+    parser.add_argument("--symbol", default="INFY", help="NSE symbol for fixture or live-smoke")
     args = parser.parse_args()
     action = args.command
     if (action in ("paper-step", "paper-reset", "paper-mark")) != bool(args.run_id):
         parser.error("Paper commands require a root live run ID")
     if (action == "paper-reset") != bool(args.reason):
         parser.error("--reason is required for paper-reset and applies only to that command")
-    if action == "live-smoke":
+    if action in ("fixture", "live-smoke"):
         from sources.company_filings import COMPANIES
         if args.symbol not in COMPANIES:
-            parser.error("Unsupported live company")
+            parser.error("Unsupported company")
     elif args.symbol != "INFY":
-        parser.error("--symbol applies only to live-smoke")
+        parser.error("--symbol applies only to fixture and live-smoke")
     storage.migrate()
     if action == "serve":
         from .service import serve
@@ -58,10 +58,13 @@ def main():
         mode = "live" if action == "live-smoke" else "fixture"
         run = start(workspace, mode, symbol=args.symbol)
         result = run["result"]
+        outlook = result.get("filing_outlook")
         print(json.dumps({"id":run["id"],"mode":mode,"symbol":run["symbol"],"status":run["status"],
                           "sources":[i["kind"] for i in run["items"]],
                           "source_issues":run.get("source_issues", []),
                           "model":result.get("model_status"),"forecast":result.get("forecast",{}).get("status"),
+                          **({"filing_outlook": {key: outlook[key] for key in
+                             ("metric_label", "target_end", "projected_value", "unit")}} if outlook else {}),
                           "error":run.get("error"),"limitations":result.get("limitations",[])}, indent=2))
         return int(run["status"] != "succeeded")
     return 0

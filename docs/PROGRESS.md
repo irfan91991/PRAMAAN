@@ -2,7 +2,7 @@
 
 [Full master implementation audit](MASTER_AUDIT.md) maps REQ-01–10, INV-01–12, C01–24 and V0–V5 to code, tests and remaining gates.
 
-**Start with the resumed checkout section of [HANDOFF.md](HANDOFF.md).** It records the verified baseline, accessibility changes, package retest and remaining gates.
+**Start with the hackathon continuation in [MASTER_AUDIT.md](MASTER_AUDIT.md).** All 14 synthetic demos, the three website fixes, the multi-company market intake and a genuine Wipro challenge have been verified locally. The owner needs an authorized closing snapshot and calendar only for real price-backed forecasting, plus a later execution feed for a genuine Infosys fill. [Operator setup](MARKET.md)
 
 ## Historical checkpoint — 9 December 2026, 21:46 IST
 
@@ -10,13 +10,13 @@ The Infosys desk now runs a real Gemini debate. V0 is blocked on live financial 
 
 The three review fixes are integrated. Branch forecasts retain the revision identity and expose branch-specific eligibility and scoreboard counts. Migration 003 closes outstanding fixture orders atomically, including on restart, and repairs previously stranded orders. Anonymous session admission serializes the final quota check with both inserts.
 
-## Next three actions
+## Actions recorded at the historical checkpoint
 
 1. Test the SEC adapter from the intended deployment runtime. If it still returns HTTP 403, investigate an independently retrievable issuer filing with reviewable usage terms, exact period, unit, locator and revision lineage.
 2. Establish an equity, benchmark and trading-calendar source whose usage terms cover the actual application. The NSE policy and vendor exclusion in SOURCES.md are material blockers. Keep synthetic execution available for demonstrations while the live scope is unresolved.
 3. Continue V2 with PDF visual agreement and unfamiliar evidence tests. The parser now corroborates complete page excerpts using independent records. The test suite covers a genuine text-bearing fixture PDF and an unsupported one. OCR and rendered-page validation remain open.
 
-## State by milestone
+## Historical milestone snapshot
 
 | Milestone | Status | Work in this checkout and remaining gate |
 |---|---|---|

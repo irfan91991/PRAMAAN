@@ -34,7 +34,7 @@ def select_index(raw, key, size):
     return value
 
 
-def debate(items, scenario, model, growth_claim=None, cash_claim=None):
+def debate(items, scenario, model, growth_claim=None, cash_claim=None, developments=()):
     analysts = []
     cross = []
     for role, (kinds, choices) in ROLES.items():
@@ -110,6 +110,7 @@ def debate(items, scenario, model, growth_claim=None, cash_claim=None):
     supported = [a for a in analysts if a["evidence_ids"]]
     if not supported:
         raise ValueError("No supported analyst arguments")
+    development_ids = {row["id"] for row in developments}
 
     def judge_selection(result):
         lead = select_index(result, "lead", len(supported))
@@ -128,26 +129,32 @@ def debate(items, scenario, model, growth_claim=None, cash_claim=None):
         for index, pairs in zip(magnitudes, RETURN_PAIRS):
             if type(index) is not int or not 0 <= index < len(pairs):
                 raise ValueError("Unknown scenario return pair")
-        return lead, opposition, weights, magnitudes
+        influences = result.get("development_ids", [])
+        if not isinstance(influences, list) or any(not isinstance(i, str) or i not in development_ids for i in influences):
+            raise ValueError("Invalid reviewed development references")
+        return lead, opposition, weights, magnitudes, list(dict.fromkeys(influences))
 
     if model:
-        lead, opposition, weights, magnitudes = model.select("Synthesis judge",
+        lead, opposition, weights, magnitudes, influences = model.select("Synthesis judge",
             "Choose the best-supported argument, a different analyst's strongest objection, and judgmental weights "
             "for the three mutually exclusive future outcomes. Consider the branch premise only when explicitly supplied. "
             "Choose one joint stock/index return pair for each path. Pair indices are zero-based; both price "
             "returns are fractions over 20 sessions. Treat them as modeling assumptions. "
             'Return {"lead":index into supported,"objection":index into analysts,"weights":[three fractions '
-            'summing to one],"return_choices":[one pair index per path]}.',
+            'summing to one],"return_choices":[one pair index per path]}.' +
+            (" Consider the reviewed filing developments when selecting weights and return pairs. "
+             'Include "development_ids" listing only the supplied IDs that affected these choices.' if developments else ""),
             {"supported": supported, "analysts": analysts, "cross_examination": cross,
              "outcomes": [dict(assumption=t[0], return_pairs=pairs) for t, pairs in zip(OUTCOME_TEMPLATES, RETURN_PAIRS)],
-             "hypothetical": scenario}, judge_selection)
+             "hypothetical": scenario, **({"reviewed_developments": developments} if developments else {})}, judge_selection)
     else:
         lead = 0
         opposition = next(i for i, a in enumerate(analysts) if a["role"] != supported[lead]["role"])
         weights = [.55, .15, .30]
         magnitudes = [1] * len(RETURN_PAIRS)
+        influences = []
     chosen, contrary = supported[lead], analysts[opposition]
-    ids = list(dict.fromkeys(chosen["evidence_ids"] + contrary["evidence_ids"]))
+    ids = list(dict.fromkeys(chosen["evidence_ids"] + contrary["evidence_ids"] + influences))
     judge = {"thesis": chosen["position"], "objection": contrary["objection"],
              "change_condition": contrary["change_condition"], "evidence_ids": ids,
              "lead_role": chosen["role"], "opposing_role": contrary["role"],
@@ -155,6 +162,9 @@ def debate(items, scenario, model, growth_claim=None, cash_claim=None):
                  {"argument_id": a["argument_id"], "analyst": a["role"],
                   "use": "lead thesis" if a is chosen else "strongest objection" if a is contrary else "considered"}
                  for a in analysts]}
+    if developments:
+        judge["reviewed_development_ids"] = [row["id"] for row in developments]
+        judge["applied_development_ids"] = influences
     outcomes = []
     for path, pairs, choice, weight in zip(OUTCOME_TEMPLATES, RETURN_PAIRS, magnitudes, weights):
         stock, benchmark = pairs[choice]
