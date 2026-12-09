@@ -70,7 +70,18 @@ def event(mode, reference, outcomes, evidence_ids, scenario, version):
         raise ValueError("Invalid reference closes")
     metrics = calculate(outcomes)
     event_id = identifier(mode, reference["company"], reference["benchmark"], session.isoformat(), 20)
-    return {**metrics, "status": "pending", "method": "finite scenarios",
+    # Transfer at most ten probability points between the two groups, keeping
+    # each path's return fixed. With no paths in one group, weights cannot
+    # create that outcome.
+    winning_paths = sum(number(path["stock_return"]) > number(path["benchmark_return"]) for path in outcomes)
+    probability = Decimal(str(metrics["p_outperform"]))
+    shift = Decimal(".10")
+    sensitivity = {
+        "method": "weight-transfer-v1", "max_weight_shift": float(shift),
+        "low": float(max(0, probability - shift) if winning_paths < len(outcomes) else probability),
+        "high": float(min(1, probability + shift) if winning_paths else probability),
+    }
+    return {**metrics, "weight_sensitivity": sensitivity, "status": "pending", "method": "finite scenarios",
             "reason": "Sum of weights where the assumed stock price return strictly exceeds the index return.",
             "event_id": event_id, "revision_id": identifier(event_id, reference, evidence_ids, outcomes, scenario, version),
             "reference": reference, "mode": mode, "horizon_sessions": 20,

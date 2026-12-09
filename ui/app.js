@@ -8,6 +8,7 @@ const state = {
   runs: [],
   busy: true,
   page: "research",
+  pendingEvidence: null,
 };
 const fmtTime = (value) => {
   if (!value) return "Time unavailable";
@@ -95,21 +96,31 @@ async function request(path, body, background = false) {
     throw new Error("The desk returned an unreadable response.");
   return data;
 }
-async function busy(message, fn) {
+async function busy(message, fn, resultSelector) {
   if (state.busy) return;
   state.busy = true;
   screen
     .querySelectorAll("button, select, input, textarea")
     .forEach((n) => (n.disabled = true));
   noticeText(message);
+  screen.setAttribute("aria-busy", "true");
+  let completed = false;
   try {
     await fn();
+    completed = true;
     noticeText("");
   } catch (e) {
     noticeText(e.message || "Request failed.");
   } finally {
+    const active = document.activeElement;
+    const needsFocus = active === document.body || screen.contains(active) || notice.contains(active);
     state.busy = false;
+    screen.removeAttribute("aria-busy");
     render();
+    if (needsFocus) {
+      const target = completed && resultSelector && screen.querySelector(resultSelector);
+      (target || (!completed && notice) || workspace).focus();
+    }
   }
 }
 function viewLink(title, page, primary = false) {
@@ -136,8 +147,9 @@ async function loadRun(run) {
     notice.replaceChildren(el("div", "notice-text", status, " ", cancel));
     while (["queued", "running"].includes(run.status)) {
       const stage = arr(run.stages).at(-1)?.stage;
-      status.textContent = stage === "snapshot_frozen" ? "Analyzing the saved evidence…"
+      const message = stage === "snapshot_frozen" ? "Analyzing the saved evidence…"
         : run.status === "running" ? "Collecting evidence…" : "Waiting for the research worker…";
+      if (status.textContent !== message) status.textContent = message;
       await new Promise(resolve => setTimeout(resolve, 700));
       run = await request(path);
     }
@@ -189,7 +201,11 @@ function runMeta() {
         "meta",
         runTag(),
         el("span", "", label(r.status)),
-        el("span", "", fmtTime(r.created_at)),
+        el("span", "", "Run created · " + fmtTime(r.created_at)),
+        r.knowledge_cutoff
+          ? el("span", "", (r.parent_id ? "Baseline cutoff · " : "Evidence cutoff · ") + fmtTime(r.knowledge_cutoff))
+          : null,
+        r.delta_cutoff ? el("span", "", "Added evidence cutoff · " + fmtTime(r.delta_cutoff)) : null,
       )
     : small("No research run selected.");
 }
@@ -200,9 +216,12 @@ function evidenceLinks(ids) {
     if (!item) continue;
     links.append(
       button(item.title || id, () => {
-        location.hash = "research";
-        queueMicrotask(() => showEvidence(id));
-        setTimeout(() => showEvidence(id), 40);
+        if (state.page === "research") {
+          showEvidence(id);
+        } else {
+          state.pendingEvidence = id;
+          location.hash = "research";
+        }
       }),
     );
   }
@@ -259,6 +278,7 @@ function evidenceItem(item) {
         const a = link(title, url.href);
         a.target = "_blank";
         a.rel = "noopener noreferrer";
+        a.setAttribute("aria-label", title.replace(" ↗", "") + " · " + (item.title || "Evidence record") + " (opens in a new tab)");
         detail.append(a);
       }
     } catch {}
@@ -360,9 +380,19 @@ function research() {
     over("Forecast · 20 NSE sessions"),
     el("div", "prob", prob),
     p("Chance of outperforming the NIFTY 50"),
+    Number.isFinite(f.p_outperform)
+      ? small("This estimates how often Infosys would finish ahead of the index across the modeled outcomes. Both prices could fall.")
+      : null,
     track,
     small(f.reason || "The forecast is unavailable."),
     small("Method · " + label(f.method || "unavailable")),
+    Number.isFinite(f.weight_sensitivity?.low) && Number.isFinite(f.weight_sensitivity.high)
+      && Number.isFinite(f.weight_sensitivity.max_weight_shift)
+      ? small("Assumption sensitivity · Moving up to " +
+          new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(100 * f.weight_sensitivity.max_weight_shift) +
+          " percentage points of weight between modeled outcomes gives an outperformance probability of " +
+          pct(f.weight_sensitivity.low) + " to " + pct(f.weight_sensitivity.high) + ".")
+      : null,
     f.expected_maturity
       ? small("Resolves " + f.expected_maturity + " · " + label(f.validation))
       : null,
@@ -390,9 +420,9 @@ function research() {
     supported.filter(c => c.calculation?.operating_cash_flow).at(-1),
     supported.filter(c => c.calculation?.current_assets).at(-1),
     ...["filing", "price"].map((kind) =>
-      supported.find((c) => c.evidence_id === findRecent(kind)?.id),
+      supported.find((c) => c.evidence_id && c.evidence_id === findRecent(kind)?.id),
     ),
-  ].filter(Boolean);
+  ].filter((claim, i, all) => claim && all.indexOf(claim) === i);
   const analysts = arr(res.analysts).map((a) =>
     panel(
       over(a.role),
@@ -544,12 +574,16 @@ function research() {
     ),
   ];
 }
-function ledgerTable(columns, rows, fallback) {
+function ledgerTable(title, columns, rows, fallback) {
   if (!rows.length) return el("div", "empty", fallback);
   const heading = el(
     "tr",
     "",
-    columns.map((col) => el("th", "", col)),
+    columns.map((col) => {
+      const header = el("th", "", col);
+      header.scope = "col";
+      return header;
+    }),
   );
   return el(
     "div",
@@ -557,6 +591,7 @@ function ledgerTable(columns, rows, fallback) {
     el(
       "table",
       "",
+      el("caption", "visually-hidden", title),
       el("thead", "", heading),
       el(
         "tbody",
@@ -605,6 +640,17 @@ function portfolio() {
           : "Account data is unavailable.",
       ),
     ];
+  if (state.run?.parent_id && a.cash_inr == null)
+    return [
+      head,
+      section("Proposed portfolio consequence", runTag()),
+      panel(
+        over(label(state.run.result?.risk?.action || "Unavailable")),
+        p(state.run.result?.risk?.reason || "No proposal recorded."),
+        small("This comparison has no funded account. Holdings, cash and fills belong to the original account."),
+        viewLink("Inspect the change report", "challenge"),
+      ),
+    ];
   const orders = arr(a.orders),
     positions = arr(a.positions);
   const list = (records, fallback) =>
@@ -623,6 +669,7 @@ function portfolio() {
       ),
       panel(over("Recorded orders"), el("div", "prob", String(orders.length))),
     ),
+    a.halt_reason ? panel(over("Account valuation paused"), p(a.halt_reason)) : null,
     a.nav_inr != null ? panel(
       over("Account risk"),
       p("Portfolio value " + inr(a.nav_inr) + " · Peak " + inr(a.peak_inr) + " · Drawdown " + pct(a.drawdown)),
@@ -630,6 +677,7 @@ function portfolio() {
     ) : null,
     section("Holdings"),
     ledgerTable(
+      "Holdings",
       ["Instrument", "Sector", "Shares", "Marked price", "Market value"],
       positions.map((position) => [
         position.symbol,
@@ -641,10 +689,11 @@ function portfolio() {
       "The account currently holds no positions.",
     ),
     a.sector_value_inr && Object.keys(a.sector_value_inr).length
-      ? audit("Exposure by sector", ledgerTable(["Sector", "Market value"],
+      ? audit("Exposure by sector", ledgerTable("Exposure by sector", ["Sector", "Market value"],
           Object.entries(a.sector_value_inr).map(([sector, amount]) => [sector, inr(amount)]), "")) : null,
     section("Order ledger"),
     ledgerTable(
+      "Order ledger",
       ["Order", "Shares", "Status", "Created"],
       orders.map((order) => [
         label(order.side) + " · " + order.symbol,
@@ -732,8 +781,12 @@ function changeView() {
         ].map(([t, v]) => el("div", "", small(t), p(v ?? "Unavailable"))),
       ),
     );
+  const changeHeading = section("Change report", runTag());
+  const title = changeHeading.querySelector("h2");
+  title.id = "change-report-heading";
+  title.tabIndex = -1;
   return [
-    section("Change report", runTag()),
+    changeHeading,
     small("Compared with saved run " + r.parent_id),
     r.challenge
       ? panel(
@@ -851,7 +904,11 @@ function challenge() {
       if (draft.file) fields.append(small(draft.file.name));
     } else {
       const input = el(k === "url" ? "input" : "textarea");
-      if (k === "url") input.type = "url";
+      if (k === "url") {
+        input.type = "url";
+        input.pattern = "https://.+";
+        input.title = "Enter a public HTTPS source URL.";
+      }
       input.required = true;
       input.maxLength = 12000;
       input.value = draft.text;
@@ -862,7 +919,7 @@ function challenge() {
       fields.append(
         inputField(
           k === "url"
-            ? "Public source URL"
+            ? "Public HTTPS source URL"
             : k === "hypothetical"
               ? "Assumption to test"
               : "Evidence to verify",
@@ -904,7 +961,7 @@ function challenge() {
       );
       draft.text = "";
       draft.file = null;
-    });
+    }, "#change-report-heading");
   };
   return [
     head,
@@ -914,7 +971,7 @@ function challenge() {
       form,
       panel(
         over("Saved baseline"),
-        el("h3", "", r.result?.judge?.thesis || "Thesis unavailable"),
+        el("h2", "", r.result?.judge?.thesis || "Thesis unavailable"),
         small(
           "A comparison uses this saved research snapshot. A hypothetical premise stays on its own branch.",
         ),
@@ -933,6 +990,8 @@ function render() {
     if (a.hash === "#" + state.page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
+  const titles = {research: "Infosys research", challenge: "Challenge this thesis", portfolio: "Paper portfolio"};
+  document.title = titles[state.page] + " · PRAMAAN";
   screen.replaceChildren(
     ...{ research, challenge, portfolio }
       [state.page]()
@@ -947,9 +1006,19 @@ async function fetchPortfolio() {
       : "";
   state.portfolio = await request("/api/portfolio" + query);
 }
+const workspace = document.getElementById("workspace");
+document.querySelector(".skip").addEventListener("click", (event) => {
+  event.preventDefault();
+  workspace.focus();
+});
 window.addEventListener("hashchange", () => {
   render();
+  workspace.focus({ preventScroll: true });
   window.scrollTo(0, 0);
+  if (state.page === "research" && state.pendingEvidence) {
+    showEvidence(state.pendingEvidence);
+  }
+  state.pendingEvidence = null;
   if (state.page === "portfolio" && !state.portfolio && !state.busy)
     busy("Opening the paper account…", fetchPortfolio);
 });

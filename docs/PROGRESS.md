@@ -1,6 +1,8 @@
 # Current handoff
 
-**Start with [HANDOFF.md](HANDOFF.md), updated 9 December 2026 at 22:25 IST.** It supersedes the earlier checkpoint below, including its test counts, filing-access status, Git revision, deployment plan and next actions.
+[Full master implementation audit](MASTER_AUDIT.md) maps REQ-01–10, INV-01–12, C01–24 and V0–V5 to code, tests and remaining gates.
+
+**Start with the resumed checkout section of [HANDOFF.md](HANDOFF.md).** It records the verified baseline, accessibility changes, package retest and remaining gates.
 
 ## Historical checkpoint — 9 December 2026, 21:46 IST
 

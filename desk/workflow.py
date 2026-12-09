@@ -65,6 +65,32 @@ def fingerprint(items):
     return hashlib.sha256(payload).hexdigest()
 
 
+def material_fingerprint(items, origin, scenario, versions):
+    """Identify the effective decision inputs independently of retrieval order and clock."""
+    observations = [{k: v for k, v in row.items() if k != "retrieved_at"} for row in items]
+    return fingerprint({"version": 1, "origin": origin, "scenario": scenario,
+                        "methods": versions, "observations": sorted(fingerprint(row) for row in observations)})
+
+
+def duplicate_bulletins(items, parent):
+    """Keep copies inspectable, counting a publisher's repeated passage once."""
+    # Prefer a retained representative in a frozen comparison. Newly discovered
+    # copies cannot change a decision by replacing an otherwise identical source.
+    old_ids = {row["id"] for row in parent.get("items", [])} - set(parent.get("duplicate_news", {}))
+    groups = {}
+    for row in items:
+        if row["kind"] == "news" and row.get("publisher") and row.get("text"):
+            key = (row["publisher"], " ".join(row["text"].split()).casefold())
+            groups.setdefault(key, []).append(row)
+    duplicates = {}
+    for group in groups.values():
+        first = min(group, key=lambda row: (row["id"] not in old_ids, row["observed_at"], row["id"]))
+        for row in group:
+            if row["id"] != first["id"]:
+                duplicates[row["id"]] = first["id"]
+    return duplicates
+
+
 def method_versions(result, calculation_default=None):
     forecast = result.get("forecast", {})
     validated = [call for call in result.get("model_calls", []) if call.get("status") == "validated" and call.get("model")]
@@ -117,9 +143,16 @@ def eligible_delta(row, snapshot, inactive, origin, cutoff):
     try:
         if row.get("supersedes") or row.get("version") in {"amended", "retracted"}:
             prior = snapshot.get(row.get("supersedes"))
-            if not prior or row["kind"] != "filing" or prior["kind"] != "filing":
+            if not prior or row["kind"] not in {"filing", "cashflow"} or row["kind"] != prior["kind"]:
                 return "unknown_revision_target"
-            fields = ("metric","currency","unit","basis","period_start","period_end")
+            fields = ("metric", "currency", "unit", "basis", "period_end")
+            if (row.get("period_type") == "instant") != (prior.get("period_type") == "instant"):
+                return "incompatible_revision"
+            if row.get("period_type") == "instant":
+                if row.get("period_start") or prior.get("period_start"):
+                    return "incompatible_revision"
+            else:
+                fields += ("period_start",)
 
             def identity(record):
                 cik = record.get("cik")
@@ -137,10 +170,28 @@ def eligible_delta(row, snapshot, inactive, origin, cutoff):
     return None
 
 
-def update_sentiment(items, origin):
+def unique_observations(items):
+    """A repeated HTML paragraph can have multiple locators for one passage ID."""
+    unique = {}
+    repeated_news = False
+    for item in items:
+        if item["id"] not in unique:
+            unique[item["id"]] = item
+            continue
+        prior = unique[item["id"]]
+        ignored = {"retrieved_at"}
+        if item["kind"] == "news":
+            ignored.add("locator")
+            repeated_news = True
+        if any(item.get(k) != prior.get(k) for k in (item.keys() | prior.keys()) - ignored):
+            raise ValueError("Conflicting records for a single source identity")
+    return list(unique.values()), repeated_news
+
+
+def update_sentiment(items, origin, duplicates=()):
     """Rebuild the retained news corpus's derivative after a material change."""
     from sources.provider import _tone
-    news = [i for i in items if i["kind"] == "news"]
+    news = sorted((i for i in items if i["kind"] == "news" and i["id"] not in duplicates), key=lambda i: i["id"])
     retained = [i for i in items if i["kind"] != "sentiment"]
     # The fixture text is a frozen one-bulletin calculation. Without that bulletin it expires.
     if origin == "live" and news:
@@ -257,6 +308,20 @@ def execute(workspace, run):
                     challenge.setdefault("excluded", []).append({"id":row["id"],"reason":reason})
                 else:
                     reviewed.append(row)
+            # Two competing revisions in one verification response cannot both
+            # become the current version of the same filing observation.
+            targets = {}
+            for row in reviewed:
+                if row.get("supersedes"):
+                    targets.setdefault(row["supersedes"], set()).add(row["id"])
+            conflicts = {target for target, ids in targets.items() if len(ids) > 1}
+            if conflicts:
+                challenge.setdefault("excluded", []).extend(
+                    {"id": row["id"], "reason": "competing_filing_revisions"}
+                    for row in reviewed if row.get("supersedes") in conflicts)
+                reviewed = [row for row in reviewed if row.get("supersedes") not in conflicts]
+                if not reviewed:
+                    challenge["decision"] = "conflicting_evidence"
             if reviewed or obsolete:
                 retired = {i["supersedes"] for i in reviewed if i.get("supersedes")} | obsolete
                 inactive.update(retired)
@@ -277,8 +342,7 @@ def execute(workspace, run):
             reuse = not reviewed and not obsolete
         run["inactive_evidence_ids"] = sorted(inactive)
         run["inactive_filing_periods"] = sorted(retired_periods)
-        if {i["id"] for i in items if i["kind"] == "news"} != prior_news_ids:
-            items = update_sentiment(items, run["origin_mode"])
+
     else:
         items, run["source_issues"] = collect_detailed(run["mode"])
         run["origin_mode"] = run["mode"]
@@ -295,16 +359,30 @@ def execute(workspace, run):
             if any(row["kind"] == "news" and row not in retained for row in items):
                 retained = update_sentiment(retained,"live")
             items = retained
+    items, repeated_news = unique_observations(items)
+    duplicates = duplicate_bulletins(items, parent or {})
+    news_changed = parent and {i["id"] for i in items if i["kind"] == "news"} != prior_news_ids
+    if news_changed or ((duplicates or repeated_news) and not parent):
+        items = update_sentiment(items, run["origin_mode"], duplicates)
+    if challenge and challenge.get("decision") == "corroborated" and challenge.get("evidence_ids") and not challenge.get("superseded"):
+        if all(item_id in duplicates for item_id in challenge["evidence_ids"]):
+            challenge["decision"] = "duplicate_bulletin"
+    run["duplicate_news"] = duplicates
+    effective_items = [i for i in items if i["id"] not in duplicates]
+    previous_versions = None
+    if parent:
+        previous_versions = parent.get("method_versions") or method_versions(parent["result"])
+        old_material = parent.get("material_input_fingerprint")
+        if old_material and material_fingerprint(effective_items, run["origin_mode"], scenario, previous_versions) == old_material:
+            reuse = True
     run["items"] = items
     run["snapshot_hash"] = fingerprint(items)
     if not storage.save(run, "running", "snapshot_frozen", {"items": len(items), "hash": run["snapshot_hash"]}):
         return
     mode = "hypothetical" if scenario else run["origin_mode"]
-    run["result"] = parent["result"].copy() if reuse else analyze(items, mode, scenario)
-    previous_versions = None
-    if parent:
-        previous_versions = parent.get("method_versions") or method_versions(parent["result"])
+    run["result"] = parent["result"].copy() if reuse else analyze(effective_items, mode, scenario)
     run["method_versions"] = previous_versions if reuse else method_versions(run["result"], CALCULATION_VERSION)
+    run["material_input_fingerprint"] = material_fingerprint(effective_items, run["origin_mode"], scenario, run["method_versions"])
     if parent:
         run["method_changes"] = {} if reuse else {
             field: {"before": previous_versions.get(field), "after": value}
@@ -317,6 +395,11 @@ def execute(workspace, run):
         storage.scope_branch_forecast(run)
         run["changes"] = {} if reuse else {k: {"before": parent["result"].get(k), "after": run["result"].get(k)}
                           for k in ("claims", "judge", "forecast", "risk") if parent["result"].get(k) != run["result"].get(k)}
+    if storage.save(run, "running", "analysis_validated"):
+        finish_validated(run)
+
+
+def finish_validated(run):
     if run["mode"] == "fixture":
         from .paper import demo
         demo(run)

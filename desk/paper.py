@@ -336,8 +336,12 @@ def apply_event(account, event_id, kind, observed, *, symbol="INFY", **terms):
 def demo(run):
     account = run["id"]
     with storage.database() as db:
-        db.execute("INSERT INTO sim_accounts VALUES(?,?,0,0,?,0,0) ON CONFLICT(id) DO NOTHING",
-                   (account,DEPOSIT,DEPOSIT))
+        db.execute("INSERT INTO sim_accounts SELECT id,?,0,0,?,0,0 FROM runs "
+                   "WHERE id=? AND mode='fixture' AND parent_id IS NULL AND status IN ('queued','running') "
+                   "ON CONFLICT(id) DO NOTHING", (DEPOSIT,DEPOSIT,account))
+        active = db.execute("SELECT 1 FROM runs WHERE id=? AND status IN ('queued','running')", (account,)).fetchone()
+        if not active:
+            return
     if run["result"]["risk"]["action"] != "PROPOSE":
         return
     forecast = run["result"]["forecast"]

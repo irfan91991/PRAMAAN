@@ -188,7 +188,7 @@ button,
 .button,
 select {
   border-radius: 5px;
-  border: 1px solid #b8c2b8;
+  border: 1px solid #778378;
   background: var(--surface);
   color: var(--ink);
   padding: 9px 13px;
@@ -217,8 +217,10 @@ a:focus-visible,
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
-summary:focus-visible {
-  outline: 3px solid #bd7a27;
+summary:focus-visible,
+#change-report-heading:focus-visible,
+#notice:focus-visible {
+  outline: 3px solid #945916;
   outline-offset: 3px;
 }
 .tag {
@@ -270,6 +272,9 @@ summary:focus-visible {
 }
 .hero .overline {
   color: #b9d4bb;
+}
+.hero .button:focus-visible {
+  outline-color: #b9d4bb;
 }
 .hero h2 {
   margin: 14px 0 22px;
@@ -370,7 +375,13 @@ blockquote {
   white-space: pre-wrap;
   color: #344b40;
 }
+.detail > a {
+  display: inline-block;
+  min-height: 24px;
+  margin: 4px 12px 0 0;
+}
 .links button {
+  min-height: 24px;
   border: 0;
   background: transparent;
   color: var(--jade);
@@ -399,7 +410,7 @@ a {
 .field select {
   width: 100%;
   padding: 10px;
-  border: 1px solid #aebbae;
+  border: 1px solid #778378;
   background: white;
   color: var(--ink);
   border-radius: 4px;
@@ -488,7 +499,8 @@ footer > span:first-child {
   .bar nav {
     order: 3;
     width: 100%;
-    gap: 24px;
+    flex-wrap: wrap;
+    gap: 4px 24px;
   }
   .bar nav a {
     padding: 4px 0 10px;
@@ -517,6 +529,15 @@ footer > span:first-child {
   .compare {
     grid-template-columns: 1fr;
   }
+  .kv {
+    display: block;
+  }
+  .kv dd {
+    margin-bottom: 8px;
+  }
+  .kv dt {
+    overflow-wrap: anywhere;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   button,
@@ -532,6 +553,14 @@ footer > span:first-child {
   max-width: min(100%, 190px);
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .table-box {
   overflow-x: auto;
   border: 1px solid var(--line);

@@ -34,6 +34,8 @@ class ResearchTests(unittest.TestCase):
         forecast = result["forecast"]
         self.assertEqual(forecast["p_outperform"], .55)
         self.assertFalse(forecast["performance_eligible"])
+        self.assertEqual((forecast["weight_sensitivity"]["low"], forecast["weight_sensitivity"]["high"]),
+                         (.45, .65))
         self.assertEqual(forecast["expected_maturity"], "2027-01-06")
         self.assertTrue(any(row["status"] == "missing" for row in result["dossier"]))
 
@@ -62,6 +64,7 @@ class ResearchTests(unittest.TestCase):
         base = analyze(inputs(), "fixture")
         branch = analyze(inputs(), "hypothetical", "stock return -6 percentage points")
         self.assertEqual(branch["forecast"]["p_outperform"], 0)
+        self.assertEqual(branch["forecast"]["weight_sensitivity"]["high"], 0)
         self.assertNotEqual(base["forecast"]["event_id"], branch["forecast"]["event_id"])
         self.assertEqual(branch["risk"]["action"], "NO_ACTION")
 

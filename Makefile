@@ -1,5 +1,5 @@
 PYTHON ?= python3
-.PHONY: bootstrap migrate dev fixture live-smoke verify evaluate build start
+.PHONY: bootstrap migrate dev fixture live-smoke verify verify-accessibility evaluate evaluate-handlers build start
 bootstrap:
 	$(PYTHON) -c 'import sqlite3,sys; assert sys.version_info >= (3,11); print(sys.version.split()[0], sqlite3.sqlite_version)'
 pdf-reader:
@@ -16,6 +16,10 @@ live-smoke:
 verify:
 	$(PYTHON) -m unittest discover -v
 	node --check ui/app.js
+verify-accessibility:
+	PYTHON=$(PYTHON) node ui/verify_accessibility.cjs
+evaluate-handlers:
+	$(PYTHON) -m scripts.evaluate_holdout --in-process
 evaluate:
 	$(PYTHON) -m scripts.evaluate
 build:

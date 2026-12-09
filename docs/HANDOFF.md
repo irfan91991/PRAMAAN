@@ -1,6 +1,12 @@
 # PRAMAAN handoff · 9 December 2026, 22:25 IST
 
-**Resume this working tree on main.** The last committed revision is `29d44e4`. The implementation below includes subsequent modified and untracked files. The owner confirmed there is no authorized market-data provider and intends to deploy on Render themselves. There is no verified public URL, submitted build or platform receipt.
+## Resumed checkout
+
+The prior implementation is committed through `4b55274`. The ignored live-paper prototype mentioned in PAPER.md is absent from this checkout. The live writer, verified market inputs and wider company coverage remain open. The owner plans to deploy to Render. Public deployment and platform receipts remain outstanding.
+
+This pass corrected keyboard navigation across the three views, added page titles and accessible ledger captions, improved control contrast, and fixed GOV.UK reader startup on macOS. Against the desk surface, the button border contrast increased from 1.79 to 3.86 and the focus outline from 3.42 to 5.53. The reader bounds input to 1 MiB on both platforms. Linux also enforces its existing process address-space limit.
+
+Local verification ran 55 Python tests with 50 passes and five PDF dependency skips, plus JavaScript syntax. A freshly extracted source bundle passed bootstrap, fixture creation and 62/62 authored comparisons. The environment denied local listening sockets, preventing a new HTTP holdout run and served-browser audit. The added browser assertions cover portfolio skip navigation and table naming. The submission accessibility score remains unmeasured. Docker was unavailable. The results below describe the previous session.
 
 ## Current implementation and verification
 

@@ -141,7 +141,5 @@ def history(workspace):
 
 
 def portfolio(workspace):
-    with database() as db:
-        account = db.execute("SELECT cash_paise, version FROM accounts WHERE workspace=?", (workspace,)).fetchone()
-    return dict(cash_inr=account[0] / 100, version=account[1], orders=[], positions=[],
-                status="Awaiting eligible live evidence", mode="live")
+    from .live_paper import snapshot
+    return snapshot(workspace)

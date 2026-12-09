@@ -1,5 +1,5 @@
 """Analysts and judge select evidenced arguments. Free-form model text cannot create facts."""
-from .forecast import number
+from .forecast import identifier, number
 
 ROLES = {
     "Business analyst": (("filing", "cashflow"), (
@@ -16,6 +16,14 @@ OUTCOME_TEMPLATES = (
     ("Demand strengthens and the earnings outlook improves relative to the benchmark.", 0.07, 0.02),
     ("Company and index prices appreciate at the same rate.", 0.015, 0.015),
     ("Weaker demand compresses the stock valuation while the benchmark holds up.", -0.05, 0.0),
+)
+
+# Each entry is a pair of price returns over the same 20-session horizon.
+# Index 1 retains the original defaults. These are judgmental alternatives.
+RETURN_PAIRS = (
+    ((.035, .01), OUTCOME_TEMPLATES[0][1:], (.12, .03)),
+    ((.005, .005), OUTCOME_TEMPLATES[1][1:], (.035, .035)),
+    ((-.025, 0.), OUTCOME_TEMPLATES[2][1:], (-.12, -.015)),
 )
 
 
@@ -87,6 +95,8 @@ def debate(items, scenario, model, growth_claim=None, cash_claim=None):
             ids = list(dict.fromkeys([*ids, *cash_claim["evidence_ids"]]))
         analysts.append({"role": role, "position": position, "objection": objection, "change_condition": change,
                          "evidence_ids": ids})
+    for analyst in analysts:
+        analyst["argument_id"] = identifier(analyst["role"], analyst["position"], analyst["evidence_ids"])
     for role in ROLES:
         peers = [a for a in analysts if a["role"] != role]
         index = (model.select("Cross-examination by " + role,
@@ -112,24 +122,45 @@ def debate(items, scenario, model, growth_claim=None, cash_claim=None):
         values = [number(value) for value in weights]
         if min(values) < 0 or max(values) > 1 or abs(sum(values) - 1) > number(1e-10):
             raise ValueError("Invalid scenario weights")
-        return lead, opposition, weights
+        magnitudes = result.get("return_choices", [1] * len(RETURN_PAIRS))
+        if not isinstance(magnitudes, list) or len(magnitudes) != len(RETURN_PAIRS):
+            raise ValueError("Select one return pair for each scenario")
+        for index, pairs in zip(magnitudes, RETURN_PAIRS):
+            if type(index) is not int or not 0 <= index < len(pairs):
+                raise ValueError("Unknown scenario return pair")
+        return lead, opposition, weights, magnitudes
 
     if model:
-        lead, opposition, weights = model.select("Synthesis judge",
+        lead, opposition, weights, magnitudes = model.select("Synthesis judge",
             "Choose the best-supported argument, a different analyst's strongest objection, and judgmental weights "
             "for the three mutually exclusive future outcomes. Consider the branch premise only when explicitly supplied. "
-            'Return {"lead":index into supported,"objection":index into analysts,"weights":[three fractions summing to one]}.',
+            "Choose one joint stock/index return pair for each path. Pair indices are zero-based; both price "
+            "returns are fractions over 20 sessions. Treat them as modeling assumptions. "
+            'Return {"lead":index into supported,"objection":index into analysts,"weights":[three fractions '
+            'summing to one],"return_choices":[one pair index per path]}.',
             {"supported": supported, "analysts": analysts, "cross_examination": cross,
-             "outcomes": OUTCOME_TEMPLATES, "hypothetical": scenario}, judge_selection)
+             "outcomes": [dict(assumption=t[0], return_pairs=pairs) for t, pairs in zip(OUTCOME_TEMPLATES, RETURN_PAIRS)],
+             "hypothetical": scenario}, judge_selection)
     else:
         lead = 0
         opposition = next(i for i, a in enumerate(analysts) if a["role"] != supported[lead]["role"])
         weights = [.55, .15, .30]
+        magnitudes = [1] * len(RETURN_PAIRS)
     chosen, contrary = supported[lead], analysts[opposition]
     ids = list(dict.fromkeys(chosen["evidence_ids"] + contrary["evidence_ids"]))
     judge = {"thesis": chosen["position"], "objection": contrary["objection"],
              "change_condition": contrary["change_condition"], "evidence_ids": ids,
-             "lead_role": chosen["role"], "opposing_role": contrary["role"]}
-    outcomes = [{"assumption": t[0], "stock_return": t[1], "benchmark_return": t[2],
-                 "horizon_sessions": 20, "weight": w, "evidence_ids": ids} for t, w in zip(OUTCOME_TEMPLATES, weights)]
+             "lead_role": chosen["role"], "opposing_role": contrary["role"],
+             "argument_assessments": [
+                 {"argument_id": a["argument_id"], "analyst": a["role"],
+                  "use": "lead thesis" if a is chosen else "strongest objection" if a is contrary else "considered"}
+                 for a in analysts]}
+    outcomes = []
+    for path, pairs, choice, weight in zip(OUTCOME_TEMPLATES, RETURN_PAIRS, magnitudes, weights):
+        stock, benchmark = pairs[choice]
+        outcomes.append({"assumption": path[0], "stock_return": stock, "benchmark_return": benchmark,
+                         "horizon_sessions": 20, "weight": weight, "evidence_ids": ids,
+                         "return_basis": "Judgmental stock and benchmark price returns over 20 trading sessions.",
+                         "return_pair_index": choice,
+                         "argument_ids": [chosen["argument_id"], contrary["argument_id"]]})
     return analysts, cross, judge, outcomes

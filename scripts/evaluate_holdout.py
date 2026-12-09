@@ -60,8 +60,8 @@ def growth(run):
             if c.get("calculation", {}).get("formula") == "100 × (current − prior) / prior"]
 
 
-def check(server, docs):
-    primary, other = client(), client()
+def check(server, docs, client_factory=client, call=call):
+    primary, other = client_factory(), client_factory()
     api = server + "/api"
     for visitor in (primary, other):
         call(visitor, api + "/status")
@@ -155,23 +155,78 @@ def check(server, docs):
                 median_ms=round(statistics.median(latencies),1), nearest_rank_p95_ms=round(max(latencies),1))
 
 
+def check_handlers(docs):
+    """Exercise request parsing, sessions and worker processes with an in-memory transport."""
+    from http.client import HTTPMessage
+    from http.cookies import SimpleCookie
+    from io import BytesIO
+    from urllib.parse import urlsplit
+    from desk import service, storage
+
+    storage.migrate()
+
+    def invoke(jar, url, payload=None):
+        handler = object.__new__(service.Handler)
+        parts = urlsplit(url)
+        handler.path = parts.path + ("?" + parts.query if parts.query else "")
+        handler.headers = HTTPMessage()
+        handler.headers["Host"] = "review.invalid"
+        handler.headers["Cookie"] = jar.output(header="", sep=";").strip()
+        body = json.dumps(payload).encode() if payload is not None else b""
+        handler.headers["Content-Length"] = str(len(body))
+        handler.headers["Content-Type"] = "application/json"
+        handler.rfile = BytesIO(body)
+        # Only HTTP transport is replaced. Use the production response writer,
+        # including its Set-Cookie handling and JSON serialization.
+        handler.wfile = BytesIO()
+        handler.request_version = "HTTP/1.1"
+        handler.requestline = handler.path
+        handler.command = "POST" if payload is not None else "GET"
+        handler.handle_method(payload is not None)
+        headers, raw = handler.wfile.getvalue().split(b"\r\n\r\n", 1)
+        lines = headers.decode("latin-1").splitlines()
+        status = int(lines[0].split()[1])
+        for line in lines[1:]:
+            if line.lower().startswith("set-cookie:"):
+                jar.load(line.partition(":")[2])
+        data = json.loads(raw)
+        return {"http_status": status, "error_body": data} if status >= 400 else data
+
+    report = check("http://review.invalid", docs, SimpleCookie, invoke)
+    report["transport"] = "in-memory HTTP handler, isolated SQLite and spawned workers"
+    return report
+
+
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--in-process", action="store_true", help="Use in-memory HTTP handlers in a disposable checkout")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="pramaan-holdout-") as temp:
         root = Path(temp)
         for name in ("desk", "research", "fixtures", "migrations", "sources"):
             shutil.copytree(ROOT/name, root/name, ignore=shutil.ignore_patterns("__pycache__"))
         docs = releases(root/"fixtures")
         env = {"PATH":os.environ["PATH"], "DESK_DB":str(root/"test.sqlite"), "DESK_HOST":"127.0.0.1","PORT":"0"}
-        proc = subprocess.Popen([sys.executable,"-m","desk","serve"],cwd=root,env=env,
-                                stdout=subprocess.PIPE,text=True)
-        try:
-            address = proc.stdout.readline().strip().removeprefix("PRAMAAN listening on ")
-            if not address.startswith("http://127.0.0.1:"):
-                raise RuntimeError("Local review server did not start")
-            report = check(address, docs)
-        finally:
-            proc.terminate()
-            proc.wait(timeout=5)
+        if args.in_process:
+            shutil.copytree(ROOT/"scripts", root/"scripts", ignore=shutil.ignore_patterns("__pycache__"))
+            # A fresh interpreter resolves fixture files relative to the isolated checkout.
+            code = ("import json; from pathlib import Path; from scripts.evaluate_holdout import check_handlers; "
+                    "print(json.dumps(check_handlers(json.loads(Path('cases.json').read_text()))))")
+            (root/"cases.json").write_text(json.dumps(docs))
+            raw = subprocess.check_output([sys.executable, "-c", code], cwd=root, env=env, timeout=120)
+            report = json.loads(raw)
+        else:
+            proc = subprocess.Popen([sys.executable,"-m","desk","serve"],cwd=root,env=env,
+                                    stdout=subprocess.PIPE,text=True)
+            try:
+                address = proc.stdout.readline().strip().removeprefix("PRAMAAN listening on ")
+                if not address.startswith("http://127.0.0.1:"):
+                    raise RuntimeError("Local review server did not start")
+                report = check(address, docs)
+            finally:
+                proc.terminate()
+                proc.wait(timeout=5)
     print(json.dumps(report,indent=2))
     return int(not all(c["passed"] for c in report["cases"]))
 

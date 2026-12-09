@@ -9,7 +9,7 @@ from .forecast import event, identifier, withheld
 from .model import Model, ModelUnavailable, run_usage
 from sources.market import may_send_to_model
 
-PROMPT_VERSION = "constrained-debate-v3"
+PROMPT_VERSION = "constrained-debate-v4"
 KINDS = {"filing", "price", "benchmark", "calendar", "news", "sentiment", "valuation", "cashflow"}
 TOPICS = (
     ("Business and revenue drivers", {"business"}),

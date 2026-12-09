@@ -74,6 +74,30 @@ def start(workspace, mode, parent=None, challenge=None, *, background=False):
     return storage.get(workspace, run["id"])
 
 
+INSTRUMENT = {
+    "id": "XNSE:INFY:EQ", "symbol": "INFY", "name": "Infosys", "exchange": "XNSE",
+    "isin": "INE009A01021", "currency": "INR", "sector": "Information technology",
+    "coverage": ["annual filing", "operating cash flow", "attributed news", "news sentiment"],
+}
+
+
+def live_dependencies():
+    from research.model import Model, ModelUnavailable
+    from sources.market import collect_reference, MarketUnavailable
+
+    try:
+        Model()
+        model = "configured; connectivity checked during a live run"
+    except ModelUnavailable:
+        model = "unconfigured"
+    try:
+        records = collect_reference()
+        market = {"status": "available", "reference_session": records[0]["session"]}
+    except MarketUnavailable:
+        market = {"status": "unavailable"}
+    return {"model": model, "market_reference": market}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PRAMAAN"
     def setup(self):
@@ -112,7 +136,9 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("SELECT 1 FROM forecast_revisions LIMIT 1").fetchone()
             except Exception:
                 return self.respond(503, {"database":"unavailable"})
-            return self.respond(200, {"database":"ready"})
+            return self.respond(200, {"database":"ready", "live_dependencies":live_dependencies()})
+        if not post and path == "/api/instruments":
+            return self.respond(200, {"instruments": [INSTRUMENT]})
         jar = SimpleCookie()
         jar.load(self.headers.get("Cookie", ""))
         cookie = jar["desk"].value if "desk" in jar else None
@@ -131,8 +157,8 @@ class Handler(BaseHTTPRequestHandler):
         if post and self.new_session:
             return self.respond(401, {"error":"session_required"})
         if not post and path == "/api/status":
-            return self.respond(200, {"company":"Infosys", "symbol":"INFY", "runs":storage.history(self.workspace),
-                                      "scope":"single-company preview", "live_readiness":"unverified"})
+            return self.respond(200, {"company":INSTRUMENT["name"], "symbol":INSTRUMENT["symbol"], "runs":storage.history(self.workspace),
+                                      "scope":"single-company preview", "live_readiness":"unverified", "dependencies":live_dependencies()})
         if not post and path == "/api/portfolio":
             run_id = parse_qs(urlsplit(self.path).query).get("run_id", [None])[0]
             return self.respond(200, paper.snapshot(self.workspace, run_id) if run_id else storage.portfolio(self.workspace))
@@ -152,6 +178,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("object_required")
             background = self.headers.get("Prefer", "").lower() == "respond-async"
             if path == "/api/runs" and body.get("mode") in ("fixture","live"):
+                if body.get("symbol", INSTRUMENT["symbol"]) != INSTRUMENT["symbol"]:
+                    return self.respond(400, {"error": "unsupported_instrument"})
                 return self.respond(202 if background else 201, start(self.workspace, body["mode"], background=background))
             if match and match[2]:
                 base = storage.get(self.workspace, match[1])
@@ -194,15 +222,38 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def recover_interrupted_runs(shared_database=False):
+    # Recover only validated results. Earlier stages may contain partial provider
+    # responses and lack the complete inputs required to replay them faithfully.
+    ready = []
     with storage.database() as db:
-        query = "UPDATE runs SET status='failed',updated_at=? WHERE status IN ('queued','running')"
-        parameters = [storage.now()]
+        db.execute("BEGIN IMMEDIATE")
+        sql = "SELECT id,payload,updated_at FROM runs WHERE status IN ('queued','running')"
+        params = ()
         if shared_database:
-            # Render can overlap an old and new instance during rollout.
-            # An in-flight worker has at most 180 seconds before hard termination.
-            query += " AND created_at<?"
-            parameters.append((datetime.now(timezone.utc) - timedelta(seconds=210)).isoformat())
-        db.execute(query, parameters)
+            sql += " AND updated_at<?"
+            params = ((datetime.now(timezone.utc) - timedelta(seconds=210)).isoformat(),)
+        for row in db.execute(sql, params).fetchall():
+            stage = db.execute("SELECT stage FROM stages WHERE run_id=? ORDER BY rowid DESC LIMIT 1",
+                               (row["id"],)).fetchone()
+            if stage and stage[0] in ("analysis_validated", "resuming_validated_analysis"):
+                status, event = "running", "resuming_validated_analysis"
+            else:
+                status, event = "failed", "interrupted_before_checkpoint"
+            stamp = storage.now()
+            claimed = db.execute("UPDATE runs SET status=?,updated_at=? WHERE id=? AND updated_at=? "
+                                 "AND status IN ('queued','running')", (status, stamp, row["id"], row["updated_at"]))
+            if not claimed.rowcount:
+                continue
+            if status == "running":
+                ready.append(json.loads(row["payload"]))
+            db.execute("INSERT INTO stages(run_id,stage,time,details) VALUES(?,?,?,?)",
+                       (row["id"], event, stamp, "{}"))
+    for run in ready:
+        try:
+            workflow.finish_validated(run)
+        except Exception as exc:
+            run["error"] = {"code": "checkpoint_finalization_failed", "type": type(exc).__name__}
+            storage.save(run, "failed", "failed", run["error"])
 
 
 def serve():
@@ -211,6 +262,9 @@ def serve():
     recover_interrupted_runs(shared)
     server = ThreadingHTTPServer((os.getenv("DESK_HOST","127.0.0.1"),int(os.getenv("PORT","8787"))), Handler)
     stopped = threading.Event()
+    if os.getenv("PRAMAAN_PAPER_AUTOPROCESS") == "1":
+        from .paper_worker import watch
+        threading.Thread(target=watch, args=(stopped,), daemon=True).start()
     if shared:
         def recover():
             while not stopped.wait(30):

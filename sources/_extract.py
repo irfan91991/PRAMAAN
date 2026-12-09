@@ -45,14 +45,20 @@ class Passages(HTMLParser):
 
 
 if __name__ == "__main__":
-    resource.setrlimit(resource.RLIMIT_AS, (96 << 20, 96 << 20))
+    # Darwin does not support the Linux address-space cap.
+    if sys.platform != "darwin":
+        resource.setrlimit(resource.RLIMIT_AS, (96 << 20, 96 << 20))
     resource.setrlimit(resource.RLIMIT_CPU, (2, 2))
     def deny_capabilities(event, args):
         if event == "open" or event.startswith(("socket.", "subprocess.", "os.exec", "os.spawn", "os.system")):
             raise PermissionError("Source readers have no file, process or network tools")
 
     sys.addaudithook(deny_capabilities)
-    payload = json.load(sys.stdin)
+    limit = 1024 * 1024
+    raw = sys.stdin.buffer.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Content API response exceeds the reader limit")
+    payload = json.loads(raw)
     parser = Passages()
     parser.feed(payload["details"]["body"])
     parser.close()

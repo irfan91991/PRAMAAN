@@ -108,7 +108,7 @@ class Recorder:
         self.temp.cleanup()
 
 
-def verify(browser, url, media, live=False, pdf_review=None):
+def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
     browser.call("/url", {"url": url})
     browser.wait("document.querySelector('.evidence') && document.querySelector('.prob')?.textContent.includes('%')")
     baseline = browser.script('return sessionStorage.getItem("pramaan.run")')
@@ -127,6 +127,23 @@ def verify(browser, url, media, live=False, pdf_review=None):
     def screenshot(name):
         if media:
             (media / (name + ".png")).write_bytes(browser.capture())
+
+    if axe_path:
+        browser.script(axe_path.read_text())
+
+    def accessibility(view):
+        if not axe_path:
+            return
+        report = browser.call("/execute/async", {"script": """
+            const done = arguments[arguments.length - 1];
+            axe.run(document, {runOnly:{type:'tag', values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}})
+              .then(r => done({passes:r.passes.length, incomplete:r.incomplete.map(i=>i.id),
+                               violations:r.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))}))
+              .catch(e => done({error:String(e)}));
+        """, "args":[]})
+        print(view, json.dumps(report), flush=True)
+        if report.get("error") or report.get("violations"):
+            raise AssertionError(f"Accessibility failures on {view}")
 
     def click(selector):
         browser.script("document.querySelector(arguments[0]).click()", selector)
@@ -182,6 +199,10 @@ def verify(browser, url, media, live=False, pdf_review=None):
         caption("The synthetic Infosys dossier records a judgmental probability and the strongest objection.")
         screenshot("fixture-research")
         hold(3)
+        accessibility("Research")
+        click(".links button")
+        browser.wait("document.activeElement.matches('details.evidence[open] > summary')")
+        browser.script("document.activeElement.parentElement.open = false")
         caption("Open the source passage to inspect the original observation, time and locator.")
         click(".evidence summary")
         scroll(".evidence")
@@ -193,6 +214,10 @@ def verify(browser, url, media, live=False, pdf_review=None):
         caption("The fixture account shows virtual cash, holdings and the recorded paper order.")
         click('nav [href="#portfolio"]')
         browser.wait("document.body.innerText.includes('Order ledger') && document.querySelector('.prob')?.textContent.includes('₹')")
+        browser.wait("document.title.includes('Paper portfolio') && document.querySelector('table caption')?.textContent === 'Holdings'")
+        browser.script("document.querySelector('.skip').click()")
+        browser.wait("location.hash === '#portfolio' && document.activeElement.id === 'workspace'")
+        accessibility("Fixture portfolio")
         screenshot("fixture-portfolio")
         print("Isolated fixture account rendered", flush=True)
         hold(3)
@@ -204,11 +229,15 @@ def verify(browser, url, media, live=False, pdf_review=None):
         click('nav [href="#challenge"]')
         caption("Compare a hypothetical five-percentage-point drop against the frozen research snapshot.")
         browser.wait("document.querySelector('form select')")
+        accessibility("Challenge")
         browser.script("const s=document.querySelector('form select'); s.value='hypothetical'; s.dispatchEvent(new Event('change'))")
         browser.script("const t=document.querySelector('textarea'); t.value='stock return -5 percentage points'; t.dispatchEvent(new Event('input'))")
         hold(3)
+        browser.script("document.querySelector('button[type=submit]').focus()")
         click('button[type="submit"]')
         browser.wait("document.body.innerText.includes('Change report') && !document.querySelector('button[type=submit]').disabled")
+        browser.wait("document.activeElement.id === 'change-report-heading'")
+        accessibility("Completed comparison")
         scroll("#screen .section-title")
         caption("The saved baseline and hypothetical branch retain separate forecasts and paper decisions.")
         screenshot("fixture-comparison")
@@ -293,9 +322,10 @@ if __name__ == "__main__":
     parser.add_argument("--media", type=Path)
     parser.add_argument("--live", action="store_true", help="Exercise a real source/model run with configured credentials.")
     parser.add_argument("--pdf-review", type=Path, help="Exercise the clipped-page fixture with rendered OCR installed.")
+    parser.add_argument("--axe", type=Path, help="Run WCAG A/AA checks using a local axe-core browser bundle.")
     args = parser.parse_args()
     chrome = Browser(args.driver)
     try:
-        verify(chrome, args.url, args.media, args.live, args.pdf_review)
+        verify(chrome, args.url, args.media, args.live, args.pdf_review, args.axe)
     finally:
         chrome.close()
