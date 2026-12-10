@@ -20,4 +20,8 @@
 !ui/*.html
 !ui/*.css
 !ui/*.js
+!ui/assets/
+!ui/assets/*.woff2
+!ui/assets/*.txt
+!ui/assets/*.ico
 ui/node_modules

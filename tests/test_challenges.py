@@ -13,7 +13,7 @@ class ChallengeLineageTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        env = patch.dict(os.environ, {"DESK_DB":tmp.name+"/desk.sqlite", "GEMINI_API_KEY":""})
+        env = patch.dict(os.environ, {"DESK_DB":tmp.name+"/desk.sqlite", "GROQ_API_KEY":"", "GEMINI_API_KEY":""})
         env.start()
         self.addCleanup(env.stop)
         storage.migrate()

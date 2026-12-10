@@ -401,21 +401,115 @@ function companyDirectory() {
   filter();
   return el("section", "directory", el("div", "section-title", el("h2", "", "Browse companies"), search), list, count);
 }
+function annualChart(rows, formatValue, formatAxis, axisUnit, onSelect) {
+  const extent = Math.max(...rows.map(row => Math.abs(row.value)), 1);
+  const order = 10 ** Math.floor(Math.log10(extent / 5));
+  const step = [1, 2, 2.5, 5, 10].find(size => size * order >= extent / 5) * order;
+  const min = Math.floor(Math.min(0, ...rows.map(row => row.value)) / step) * step;
+  const max = Math.ceil(Math.max(step, ...rows.map(row => row.value)) / step) * step;
+  const y = value => (max - value) * 100 / (max - min);
+  const tickCount = Math.round((max - min) / step) + 1;
+  const ticks = Array.from({length: tickCount}, (_, ix) => max - ix * step);
+  const selectedYear = el("span", "chart-caption");
+  const selectedValue = el("strong");
+  const selection = el("div", "chart-selection", selectedYear, selectedValue);
+  selection.setAttribute("aria-live", "polite");
+  const columns = rows.map(row => {
+    const tick = el("span", "chart-period", row.label);
+    const bar = el("span", "chart-bar");
+    const target = el("button", "chart-column");
+    target.type = "button";
+    target.disabled = state.busy;
+    target.setAttribute("aria-label", row.label + ", " + formatValue(row.value) +
+      (row.estimate ? ", estimate" : ", reported"));
+    const top = Math.min(y(row.value), y(0));
+    bar.style.setProperty("--bar-top", top + "%");
+    bar.style.setProperty("--bar-height", Math.abs(y(row.value) - y(0)) + "%");
+    if (row.estimate) target.classList.add("chart-estimate");
+    target.append(el("span", "chart-area", bar), tick);
+    return target;
+  });
+  function select(index) {
+    const row = rows[index];
+    selectedYear.textContent = row.label + (row.estimate ? " · Estimate" : " · Reported");
+    selectedValue.textContent = formatValue(row.value);
+    columns.forEach((target, ix) => target.setAttribute("aria-pressed", String(ix === index)));
+    onSelect?.(row, index);
+  }
+  columns.forEach((target, index) => {
+    target.addEventListener("click", () => select(index));
+    target.addEventListener("focus", () => select(index));
+    target.addEventListener("pointerenter", event => {
+      if (event.pointerType === "mouse" && !target.disabled) select(index);
+    });
+  });
+  select(rows.length - 1);
+  const axis = el("div", "chart-axis", ticks.map(value => {
+    const tick = el("span", value === 0 ? "zero" : "", formatAxis(value));
+    tick.style.setProperty("--tick-y", y(value) + "%");
+    return tick;
+  }));
+  axis.setAttribute("aria-hidden", "true");
+  const plot = el("div", "chart-plot", axis, el("div", "chart-columns", columns));
+  const figure = el("figure", "annual-chart", selection, el("figcaption", "chart-unit", axisUnit), plot);
+  return figure;
+}
+
+const filingNumber = new Intl.NumberFormat("en-US", {maximumFractionDigits: 2});
+// Infosys FY2026 Form 20-F. Figures shown as comparative, consolidated USD millions.
+const featuredFiling = {
+  url: "https://www.sec.gov/Archives/edgar/data/1067491/000119312526270520/infy-20260331.htm",
+  metrics: [
+    {name: "Revenue", values: [18562, 19277, 20158]},
+    {name: "Operating cash flow", values: [3148, 4351, 4039]},
+  ],
+};
+
+function featuredChart() {
+  const plot = el("div", "featured-plot");
+  const form = el("div", "chart-controls");
+  form.setAttribute("role", "group");
+  form.setAttribute("aria-label", "Filing metric");
+  const delta = el("span", "chart-delta");
+  function show(selected) {
+    const {values} = featuredFiling.metrics[selected];
+    const rows = values.map((value, ix) => ({label: "FY" + (2024 + ix), value}));
+    Array.from(form.children).forEach((control, ix) =>
+      control.setAttribute("aria-pressed", String(ix === selected)));
+    plot.replaceChildren(annualChart(rows, value => "US$" + filingNumber.format(value) + "m",
+      value => filingNumber.format(value / 1000), "US$ billions", (_, ix) => {
+        const change = ix ? values[ix] / values[ix - 1] - 1 : null;
+        delta.textContent = change === null ? "First year shown" :
+          (change >= 0 ? "+" : "−") + pct(Math.abs(change)) + " year over year";
+      }));
+  }
+  form.append(...featuredFiling.metrics.map(({name}, ix) => button(name, () => show(ix))));
+  const source = link("FY2026 Form 20-F ↗", featuredFiling.url);
+  source.target = "_blank";
+  source.rel = "noopener noreferrer";
+  source.setAttribute("aria-label", "Infosys FY2026 Form 20-F (opens in a new tab)");
+  show(0);
+  return el("section", "featured-filing",
+    el("div", "featured-heading", el("h2", "", "Infosys financials"), el("span", "featured-ticker", "NSE · INFY")),
+    form, plot, el("div", "chart-foot", delta, source));
+}
+
 function filingPlot(outlook) {
   const rows = [
     {date: outlook.prior_end, value: outlook.prior_value},
     {date: outlook.reference_end, value: outlook.latest_value},
     {date: outlook.target_end, value: outlook.projected_value, estimate: true},
-  ].filter((row) => row.value != null && Number.isFinite(Number(row.value)) && Number(row.value) >= 0);
-  const maximum = Math.max(...rows.map((row) => Number(row.value)), 1);
-  return el("ul", "filing-plot", rows.map(({date, value, estimate}) => {
-    const bar = el("span", "plot-bar");
-    bar.style.setProperty("--bar-size", `${Number(value) / maximum * 100}%`);
-    bar.setAttribute("aria-hidden", "true");
-    return el("li", estimate ? "estimate" : "",
-      el("span", "plot-year", `FY ${date.slice(0, 4)}${estimate ? " est." : ""}`),
-      el("span", "plot-value", filingAmount(value, outlook.unit, true)), bar);
-  }));
+  ].filter(row => row.date && row.value != null && Number.isFinite(Number(row.value)))
+    .map(row => ({...row, value: Number(row.value), label: "FY" + row.date.slice(0, 4) + (row.estimate ? " est." : "")}));
+  if (!rows.length) return null;
+  const peak = Math.max(...rows.map(row => Math.abs(row.value)));
+  const unit = outlook.unit;
+  const scale = ["USD", "INR"].includes(unit) &&
+    [[1e9, "billions"], [1e6, "millions"], [1e3, "thousands"]].find(([factor]) => peak >= factor);
+  const compact = new Intl.NumberFormat("en-IN", {notation: "compact", maximumFractionDigits: 2});
+  return annualChart(rows, n => filingAmount(n, unit, true),
+    n => scale ? filingNumber.format(n / scale[0]) : compact.format(n),
+    scale ? unit + " " + scale[1] : unit);
 }
 function outlookCard(outlook, canOpenWatchlist) {
   if (!outlook) return el("article", "forecast filing-outlook",
@@ -488,14 +582,9 @@ function research() {
     demo,
   );
   if (!r) {
-    const photo = el("img", "entry-photo");
-    photo.src = "/assets/fort-district.webp";
-    photo.alt = "";
-    photo.width = 960;
-    photo.height = 640;
     return [el("section", "research-entry",
-      el("div", "entry-content", el("h1", "", "Company ", el("em", "", "research")),
-        p("Read the filings, challenge the findings, and follow the next result."), controls), photo),
+      el("div", "entry-content", el("h1", "", "Company research"), controls),
+      featuredChart()),
       companyDirectory()];
   }
   const head = [heading(company.name, el("div", "company-context",
@@ -1120,7 +1209,7 @@ function render() {
     if (a.hash === "#" + state.page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  const titles = {research: companyFor(state.run?.symbol || state.selectedSymbol).name + " research",
+  const titles = {research: state.run ? companyFor(state.run.symbol).name + " research" : "Company research",
     challenge: "Challenge this thesis", portfolio: usesFilingWatch() ? "Filing watchlist" : "Paper portfolio"};
   document.title = titles[state.page] + " · PRAMAAN";
   screen.replaceChildren(

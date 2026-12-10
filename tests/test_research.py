@@ -97,7 +97,7 @@ class ResearchTests(unittest.TestCase):
     def test_missing_key_and_invalid_model_inputs(self):
         with patch.dict(os.environ, {}, clear=True):
             report = analyze(inputs(False), "live")
-        self.assertIn("GEMINI_API_KEY", report["forecast"]["reason"])
+        self.assertIn("GROQ_API_KEY", report["forecast"]["reason"])
         self.assertEqual(report["model_calls"], [])
         cases = [(float("nan"), .45), (True, .45), (.20, .45), (-.1, 1.1)]
         outcomes = analyze(inputs(), "fixture")["forecast"]["outcomes"]
@@ -191,24 +191,26 @@ class ResearchTests(unittest.TestCase):
             with self.subTest(field=key):
                 self.assertIsNone(annual_change(rows, "revenue"))
 
-    def test_gemini_and_openai_request_contracts(self):
+    def test_model_provider_request_contracts(self):
         import json
         from io import BytesIO
         from unittest.mock import Mock
         from research.model import Model
-        for provider in ("gemini", "openai"):
+        for provider, model_name in (("gemini", "test-model"), ("openai", "test-model"),
+                                     ("groq", "openai/gpt-oss-120b")):
             with self.subTest(provider=provider), patch.dict(os.environ, {
-                "PRAMAAN_MODEL_PROVIDER": provider, "PRAMAAN_MODEL": "test-model",
-                "GEMINI_API_KEY": "test-only", "OPENAI_API_KEY": "test-only"
+                "PRAMAAN_MODEL_PROVIDER": provider, "PRAMAAN_MODEL": model_name,
+                f"{provider.upper()}_API_KEY": "test-only",
             }, clear=True):
                 model = Model()
-                results = {"gemini": {"candidates": [{"finishReason": "STOP", "content": {"parts": [
+                gemini_response = {"candidates": [{"finishReason": "STOP", "content": {"parts": [
                     {"thought": True, "text": "excluded"}, {"text": '{"choice":1}'}]}}],
-                    "usageMetadata": {"totalTokenCount": 45}},
-                    "openai": {"choices": [{"message": {"content": '{"choice":1}'}}],
-                               "usage": {"total_tokens": 45}}}
+                    "usageMetadata": {"totalTokenCount": 45}}
+                chat_response = {"choices": [{"finish_reason": "stop", "message": {"content": '{"choice":1}'}}],
+                                 "usage": {"total_tokens": 45}}
+                result = gemini_response if provider == "gemini" else chat_response
                 model.opener = Mock()
-                model.opener.open.return_value = BytesIO(json.dumps(results[provider]).encode())
+                model.opener.open.return_value = BytesIO(json.dumps(result).encode())
                 choice = model.select("test", "Return a choice.", {"choices": ["a", "b"]}, lambda d: d["choice"])
                 self.assertEqual(choice, 1)
                 req = model.opener.open.call_args.args[0]
@@ -222,6 +224,37 @@ class ResearchTests(unittest.TestCase):
                     self.assertEqual(payload["generationConfig"]["responseMimeType"], "application/json")
                 else:
                     self.assertEqual(req.get_header("Authorization"), "Bearer test-only")
+                    self.assertEqual(payload["response_format"], {"type": "json_object"})
+                if provider == "groq":
+                    self.assertEqual(req.full_url, "https://api.groq.com/openai/v1/chat/completions")
+                    self.assertTrue(req.get_header("User-agent").startswith("PRAMAAN/"))
+                    self.assertEqual(payload["model"], model_name)
+                    self.assertEqual(payload["reasoning_effort"], "low")
+
+    def test_groq_retry_after_fits_the_model_deadline(self):
+        from io import BytesIO
+        import json
+        from urllib.error import HTTPError
+        from unittest.mock import Mock
+        from research.model import Model, ModelUnavailable
+
+        for retry_after in ("3", "3600"):
+            with self.subTest(retry_after=retry_after), patch.dict(os.environ, {"GROQ_API_KEY": "test-only"}, clear=True), \
+                 patch("research.model.sleep") as sleep:
+                model = Model()
+                payload = {"choices": [{"finish_reason": "stop", "message": {"content": '{"choice":1}'}}]}
+                response = BytesIO(json.dumps(payload).encode())
+                error = HTTPError(None, 429, "Rate limit", {"Retry-After": retry_after}, None)
+                model.opener.open = Mock(side_effect=[error, response])
+                if retry_after == "3":
+                    self.assertEqual(model.select("test", "Choose.", {}, lambda value: value["choice"]), 1)
+                    sleep.assert_called_once_with(3)
+                    self.assertEqual([call["status"] for call in model.log], ["HTTP 429", "validated"])
+                else:
+                    with self.assertRaisesRegex(ModelUnavailable, "HTTP 429"):
+                        model.select("test", "Choose.", {}, lambda value: value["choice"])
+                    sleep.assert_not_called()
+                    model.opener.open.assert_called_once()
 
     def test_news_only_live_debate_withholds_forecast(self):
         from unittest.mock import Mock

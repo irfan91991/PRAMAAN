@@ -29,7 +29,7 @@ Only the operator can establish that an agreement actually covers these uses and
 | `valid_from`, `valid_until` | Timezone-aware ISO timestamps. The interval includes its start and excludes its end. |
 | `products` | Array covering `NIFTY 50:PRICE`, `XNSE:EQUITY_CALENDAR`, and `XNSE:<symbol>:EQ` for each covered stock |
 | `uses` | Array covering `current_session`, `public_display`, `research_storage`, `retained_report_display`, `paper_simulation`. Add `external_model_processing` only when granted. |
-| `model_recipients` | Required when external model processing is granted. List the allowed provider names (`gemini`, `openai`). The selected provider must appear in both the original and the active grant. |
+| `model_recipients` | Required when external model processing is granted. List the allowed provider names (`groq`, `gemini`, `openai`). The selected provider must appear in both the original and the active grant. |
 
 `retained_report_display` means the agreement permits already-issued public reports and their stored citations to remain available for the desk's retention period. This application retains its research snapshots. An agreement requiring historical data removal needs a retention and redaction implementation before use. The optional model grant applies to the selected model provider. Review it again when changing providers. Reusing observations in a model call requires the original permission and an active current grant.
 

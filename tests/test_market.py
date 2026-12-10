@@ -60,8 +60,12 @@ class MarketIntakeTests(unittest.TestCase):
         self.publish()
         licensed = market.collect_reference(self.now)
         self.assertTrue(all(market.may_send_to_model(r, self.now) for r in licensed))
-        with patch.dict(os.environ, {"PRAMAAN_MODEL_PROVIDER": "openai"}):
+        with patch.dict(os.environ, {"PRAMAAN_MODEL_PROVIDER": "groq"}):
             self.assertFalse(market.may_send_to_model(licensed[0], self.now))
+            self.policy["model_recipients"].append("groq")
+            self.publish()
+            self.assertFalse(market.may_send_to_model(licensed[0], self.now))
+            self.assertTrue(all(market.may_send_to_model(r, self.now) for r in market.collect_reference(self.now)))
         self.policy["uses"].remove("external_model_processing")
         self.publish()
         self.assertFalse(market.may_send_to_model(licensed[0], self.now))

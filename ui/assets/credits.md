@@ -1,7 +1,9 @@
 # Interface assets
 
-- **Source Sans 3** is the Adobe 3.052 release, distributed under the accompanying [SIL Open Font License](source-sans-license.md). [Upstream release](https://github.com/adobe-fonts/source-sans/releases/tag/3.052R)
-- **Fort district artwork** was made with built-in ImageGen and encoded as WebP for the Research opening screen. It is an editorial illustration of place.
+- **Fahkwang** by Cadson Demak and **Instrument Sans** are self-hosted under the SIL Open Font License. See the [Fahkwang license](fahkwang-license.txt) and [Instrument Sans license](instrument-sans-license.txt).
+
+- **Source Sans 3** was used in an earlier interface. The Adobe 3.052 release is in the repository with its [SIL Open Font License](source-sans-license.md). [Upstream release](https://github.com/adobe-fonts/source-sans/releases/tag/3.052R)
+- **Fort district artwork** is an editorial illustration made with ImageGen for an earlier opening screen.
 
 ## ImageGen prompt
 

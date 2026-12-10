@@ -97,7 +97,7 @@ class DeskCase(unittest.TestCase):
         rows = collect("TCS")
         with patch.object(storage, "now", return_value="2026-12-10T00:00:00+00:00"), \
              patch("sources.provider.collect_detailed", return_value=(rows, [])), \
-             patch.dict(os.environ, {"GEMINI_API_KEY": "", "OPENAI_API_KEY": ""}):
+             patch.dict(os.environ, {"GROQ_API_KEY": "", "GEMINI_API_KEY": "", "OPENAI_API_KEY": ""}):
             live = storage.create(self.workspace,"live",symbol="TCS")
             workflow.execute(self.workspace,live)
         before = filing_watch.review(self.workspace)

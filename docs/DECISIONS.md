@@ -14,9 +14,9 @@ Compare against a saved research snapshot. Reuse the prior result when a submiss
 
 The fixture creates an account only for its root run. It targets eight percent of virtual starting cash on a favorable judgmental screen. Prices use integer paise, quantities use whole shares, simulated settlement is immediate. Slippage is 10 basis points and costs are 5 basis points rounded upward. The fixture models a subsequent session using explicit synthetic observations. It caps each order at one percent of observed volume and permits only one pending commitment at a time. Live fills remain disabled until authorized timestamped prices, liquidity, exchange sessions and corporate-action handling can support them.
 
-## 4. Verified Gemini model and partial research
+## 4. Groq as the primary model
 
-The originally configured Gemini 3.8 Flash returned service errors during verification. Select Gemini 3.1 Flash-Lite by default after its structured connectivity check and complete seven-call debate passed. Operators can still set PRAMAAN_MODEL. With no filing, a permitted bulletin can support the market analyst's coverage discussion. Missing financial evidence still withholds the forecast and paper proposal.
+Groq’s GPT-OSS 120B is the default after all seven model stages validated on synthetic evidence and a live TCS filing run. Groq publishes the same free-tier limits for GPT-OSS 120B and 20B, and both completed the synthetic debate. The adapter uses JSON mode and checks each selection against its evidence and allowed choices. Set `PRAMAAN_MODEL_PROVIDER` and `PRAMAAN_MODEL` to use another provider and model. With no filing, a permitted bulletin can support the market analyst's coverage discussion. Missing financial evidence still withholds the forecast and paper proposal. [Groq rate limits](https://console.groq.com/docs/rate-limits)
 
 ## 5. Persistent free-tier deployment
 

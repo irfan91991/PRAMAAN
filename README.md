@@ -19,7 +19,7 @@ make dev
 
 Open [localhost:8787](http://127.0.0.1:8787), choose **Wipro**, and select **Start research**. The server creates and migrates a local SQLite database on first launch. The filing outlook works without an API key when two comparable annual figures are available.
 
-To enable the three analysts and synthesis judge, create a local `.env` from the example, set `GEMINI_API_KEY` and `PRAMAAN_MODEL`, then restart the server. The example also includes settings for OpenAI and PostgreSQL. [Configuration example](.env.example)
+To enable the three analysts and synthesis judge, create a local `.env` from the example, set `GROQ_API_KEY`, then restart the server. The default model is Groq’s `openai/gpt-oss-120b`. The example also includes keys for Gemini and OpenAI and settings for PostgreSQL. [Configuration example](.env.example)
 
 ## Explore a report
 

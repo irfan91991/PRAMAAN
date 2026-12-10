@@ -8,6 +8,8 @@ import re
 import stat
 from urllib.parse import urlsplit
 
+from research.model import MODEL_SETTINGS, configured_provider
+
 from .company_filings import COMPANIES
 
 
@@ -77,7 +79,7 @@ def _policy(policy, now, symbol="INFY"):
     _require(re.fullmatch(r"[a-z0-9.-]+", host) and "." in host, "Invalid market source hostname")
     if "external_model_processing" in policy["uses"]:
         recipients = policy.get("model_recipients")
-        _require(isinstance(recipients, list) and bool(recipients) and set(recipients) <= {"gemini", "openai"},
+        _require(isinstance(recipients, list) and bool(recipients) and set(recipients) <= MODEL_SETTINGS.keys(),
                  "External processing requires named model providers")
 
 
@@ -147,7 +149,7 @@ def _snapshot(policy, bundle, sha, now, symbol):
                   permission_scopes=sorted(set(policy["uses"]) & (REQUIRED_USES | {"external_model_processing"})),
                   approval_valid_until=policy["valid_until"], model_recipients=recipients,
                   source_sha256=sha, retrieved_at=_stamp(now), bundle_produced_at=_stamp(produced), market_symbol=symbol,
-                  shareable_with_model=os.getenv("PRAMAAN_MODEL_PROVIDER", "gemini").lower().strip() in recipients)
+                  shareable_with_model=configured_provider() in recipients)
     result = []
     def evidence(kind, record, **fields):
         canonical = json.dumps([kind, policy["provider"], record], sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -195,7 +197,7 @@ def may_send_to_model(item, now=None):
     try:
         policy, _ = _read_file(os.environ["PRAMAAN_MARKET_POLICY_FILE"])
         _policy(policy, now or datetime.now(timezone.utc), item.get("market_symbol", "INFY"))
-        recipient = os.getenv("PRAMAAN_MODEL_PROVIDER", "gemini").lower().strip()
+        recipient = configured_provider()
         return ("external_model_processing" in policy["uses"] and
                 recipient in policy["model_recipients"] and recipient in item.get("model_recipients", []) and
                 all(item.get(k) == policy[k] for k in ("provider", "agreement_ref", "source_host")))

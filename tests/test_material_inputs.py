@@ -14,7 +14,7 @@ class MaterialInputTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        settings = patch.dict(os.environ, {"DESK_DB": tmp.name + "/desk.sqlite", "GEMINI_API_KEY": ""})
+        settings = patch.dict(os.environ, {"DESK_DB": tmp.name + "/desk.sqlite", "GROQ_API_KEY": "", "GEMINI_API_KEY": ""})
         settings.start()
         self.addCleanup(settings.stop)
         storage.migrate()
