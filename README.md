@@ -2,7 +2,7 @@
 
 **An equity research desk for Indian company filings.** Open a company report, trace a figure to its source, and test how a different assumption changes the outlook. Pramaan follows 14 NSE-listed companies across 11 sectors.
 
-## LIVE: https://pramaan-desk.onrender.com/
+### LIVE: https://pramaan-desk.onrender.com/
 
 [Quick start](#quick-start) · [Explore a report](#explore-a-report) · [Company coverage](#company-coverage) · [Documentation](#documentation)
 
