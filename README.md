@@ -1,92 +1,74 @@
-# PRAMAAN
+# Pramaan
 
-PRAMAAN researches 14 NSE-listed companies across 11 sectors using published financial records and government news, calculates changes from reported figures, and runs three analysts plus a synthesis judge. Challenge a saved report with text, a permitted URL, a PDF, a hypothetical premise, or a source removal. The comparison records which claims, forecast assumptions and paper decisions changed.
+**An equity research desk for Indian company filings.** Open a company report, trace a figure to its source, and test how a different assumption changes the outlook. Pramaan follows 14 NSE-listed companies across 11 sectors.
 
-**Try the desk.** Choose a company and select **Refresh live research**. Open the **Annual filing outlook** to see what the next comparable report could show if the latest annual growth rate repeats. Click its citations to inspect the real inputs. In **Challenge**, enter `growth -5 percentage points` as a hypothetical and compare the estimate. **Portfolio** tracks the original filing outlook and shows the actual value when a later live refresh finds the matching filing. [Walkthrough](docs/DEMO.md)
+[Quick start](#quick-start) · [Explore a report](#explore-a-report) · [Company coverage](#company-coverage) · [Documentation](#documentation)
 
-**Release status.** All 14 companies produced filing outlooks using published financial evidence through the local HTTP service. The optional **Run synthetic demo** exercises share-price forecasts and isolated paper fills. Real share-price forecasts and paper execution have separate market-data prerequisites. Public Render deployment and competition submission are pending. [Implementation audit and open gates](docs/MASTER_AUDIT.md)
+![Pramaan’s company selector and searchable directory, with options to start research or open a synthetic demo](docs/media/company-directory.png)
 
-## Run locally
+## Quick start
 
-Use Python 3.11 or newer and Make. Node is required for the JavaScript syntax check. On Linux, PDF verification also needs pip, compatible binary wheels and `libseccomp.so.2`. From the repository root:
+From the repository root, with **Python 3.11+** and **Make** installed, run:
 
 ```sh
 make bootstrap
-make migrate
 make dev
 ```
 
-Open [the local desk](http://127.0.0.1:8787). A new session opens the company selector and waits for you to choose live research or the optional demo. The filing calculation can run without a model key when comparable filings are available. The service uses SQLite at `.state/desk.sqlite` by default and applies migrations on startup. Set `DESK_DB` to a fresh path for an isolated rehearsal.
+Open [localhost:8787](http://127.0.0.1:8787), choose **Wipro**, and select **Start research**. The server creates and migrates a local SQLite database on first launch. The filing outlook works without an API key when two comparable annual figures are available.
 
-For live research, configure the server using the names in [.env.example](.env.example) and restart it. The verified provider is Gemini with `GEMINI_API_KEY` and `PRAMAAN_MODEL=gemini-3.1-flash-lite`. The optional OpenAI adapter uses `PRAMAAN_MODEL_PROVIDER=openai`, a selected model and `OPENAI_API_KEY`. For PDF intake, run `make pdf-reader` before starting the service. [PDF setup and input limits](docs/PDF.md)
+To enable the three analysts and synthesis judge, create a local `.env` from the example, set `GEMINI_API_KEY` and `PRAMAAN_MODEL`, then restart the server. The example also includes settings for OpenAI and PostgreSQL. [Configuration example](.env.example)
 
-| Command | What it verifies or produces |
-|---|---|
-| `make fixture` | A synthetic dossier, probability and isolated paper account |
-| `python3 -m desk fixture --symbol WIPRO` | The same simulated workflow for a selected company |
-| `make verify` | Python tests and JavaScript syntax. Install the optional PDF reader for full coverage. |
-| `npm ci --prefix ui && make verify-accessibility` | Run the pinned DOM accessibility checks on Node 22.12 or newer. |
-| `python3 -m scripts.evaluate_holdout` | Rerun the 15 preregistered HTTP comparisons in an isolated checkout. |
-| `make evaluate` | Named development cases and timings in `docs/evaluation.json` |
-| `python3 -m research.model` | One structured call to the configured provider |
-| `python3 -m research.verify_debate` | Real model calls over synthetic evidence |
-| `python3 -m desk live-smoke --symbol TCS` | Source and model checks with the filing outlook and optional market-forecast status reported separately. A degraded result exits nonzero. |
-| `python3 -m desk.paper --basket` | Multi-instrument fixture rehearsal, sector limits and corporate actions |
-| `make build` | Source, migrations, Render configuration and demo media in `dist/pramaan.tar.gz` |
+## Explore a report
 
-## Research and evidence
+### Follow a number back to the filing
 
-| Source | Companies | Latest reviewed annual period |
-|---|---|---|
-| Reviewed SEC filings | Infosys, Wipro, Dr. Reddy’s Laboratories, HDFC Bank | FY2026 |
-| Reviewed issuer disclosures | TCS, Reliance Industries, Maruti Suzuki, Hindustan Unilever, Sun Pharma | FY2026 |
-| Government Public Enterprises Survey | Coal India, SAIL, Indian Oil, NTPC, Bharat Electronics | FY2025 |
+In the Wipro report below, two annual revenue figures drive the estimate. FY2025 revenue was ₹89,088.4 crore and FY2026 revenue was ₹92,624 crore. Repeating that growth rate gives an FY2027 estimate of **₹96,299.92 crore**. Select either revenue citation to inspect the source, or expand **Reproduce filing outlook** for the inputs and formula.
 
-Each company has a dated source, locator and comparative calculation. HDFC Bank uses net interest revenue. The public-enterprise reports disclose net profit for the named entity with the report’s consolidation scope shown. News and sentiment are available where the bounded GOV.UK source has qualifying coverage. The selector labels FY2025 survey evidence separately from FY2026 financials. [Company evidence and verification](docs/COMPANY_COVERAGE.md)
+![Wipro research report showing the two reported revenue figures, the FY2027 estimate, filing citations and operating cash flow evidence](docs/media/wipro-filing-outlook.png)
 
-The reviewed FY2026 Infosys Form 20-F supplies two years of consolidated revenue, net profit, operating cash flow, current assets and current liabilities. The desk calculates year-on-year revenue change, cash flow as a percentage of net profit and the current ratio. Financial ratios require the same issuer, filing, reporting period, currency and basis. Wipro's FY2027 Q2 income decline is independently retrieved from its issuer release and can be used in a challenge against an earlier report. Broader quarterly coverage and comparable-company valuation remain open. [Source register](docs/SOURCES.md)
+### Test an assumption
 
-The news connector looks for English GOV.UK announcements naming the selected issuer from the preceding 30 days. The sentiment measure counts vocabulary in the retained passages and exposes its corpus. Filing retrieval falls back to a reviewed CC0 distribution of SEC data when direct EDGAR access fails. Publication, observation and retrieval times are recorded separately. [Sources, freshness and terms](docs/SOURCES.md)
+Select **Challenge this thesis** → **Run a hypothetical scenario** and enter:
 
-Three analysts take independent first passes, each selects a peer objection, and a separate judge synthesizes the result. The model selects from bounded arguments and cites admitted evidence IDs. Application code validates selections, calculates financial values, checks source eligibility and writes the paper ledger. Source documents, judge submissions and model responses have no accounting authority. The run audit exposes model attempts, latency and available token usage. OpenAI Codex assisted with development. [Architecture decisions](docs/DECISIONS.md)
+```text
+growth -5 percentage points
+```
 
-## Challenge a saved thesis
+The change report puts the original and revised estimates side by side. The original stays in **Saved runs**. You can also submit a filing excerpt, a supported source URL or a PDF, or remove one source to see which conclusions depend on it. Pramaan records how it verified each submission. [Challenge examples](docs/CHALLENGES.md) · [PDF support](docs/PDF.md)
 
-1. Open a completed research run and select **Challenge this thesis**. Text, a supported public URL or a PDF enters the evidence check. A submitted document retains its channel and provenance. The PDF reader compares visible English text with extraction on up to three pages of a document within its size and page limits.
-2. Select **Run a hypothetical scenario** to change an assumption. Use `growth -5 percentage points` for the filing outlook or `stock return -5 percentage points` in the paper demo. Select **Compare without a source** to examine a dependency.
-3. Inspect the decision, the before/after claims, the forecast and the paper consequence. An uncorroborated item reuses the previous decision. The saved baseline remains available in history. The browser shows progress during analysis and can cancel active research.
+### Check the next result
 
-Each browser session owns its runs and portfolio. Live refresh acquires a new snapshot. A comparison freezes the parent and records newly corroborated evidence separately. [Supported challenge sources and examples](docs/CHALLENGES.md)
+Open **Portfolio** from a live report to see the filing watchlist. It tracks the company, metric, target fiscal year and original estimate. When a later refresh finds a matching filing, the watchlist pairs the reported result with the estimate. Where three comparable observations are already available, **Check against a past filing** lets you inspect a historical comparison immediately.
 
-## Forecast and paper accounting
+## Company coverage
 
-The annual filing outlook uses two comparable reported values to project a measurable operating result for the next future fiscal year-end. It labels the metric, basis, evidence years, reporting lag and formula. Three compatible observations also enable a check against a past reported result. Later matching live filings appear alongside the original estimate in Portfolio. A hypothetical growth adjustment is confined to its comparison branch. This outlook makes no stock return estimate or probability claim.
+| Financial source | Companies | Reviewed annual period |
+| --- | --- | --- |
+| SEC filings | Infosys, Wipro, Dr. Reddy’s Laboratories, HDFC Bank | FY2026 |
+| Issuer disclosures | TCS, Reliance Industries, Maruti Suzuki, Hindustan Unilever, Sun Pharma | FY2026 |
+| Public Enterprises Survey | Coal India, SAIL, Indian Oil, NTPC, Bharat Electronics | FY2025 |
 
-The optional market forecast targets whether the stock's split/bonus-adjusted price return strictly exceeds the NIFTY 50 price-index return over 20 exchange sessions. Ordinary dividends are excluded on both sides. The probability sums the judgmental weights of outcomes in which the stock wins. Event revisions and maturity corrections are retained. The scoreboard uses the first eligible issue and shows Brier score, log loss and reliability-bin counts when events resolve. No forward accuracy has been established. [Market input contract](docs/MARKET.md) · [Outcome import and scoring](docs/FORECASTS.md)
+The metric follows the company’s accounts. HDFC Bank uses net interest revenue. The public-enterprise survey supplies net profit and identifies the reporting entity. Each report carries its own period and accounting basis. [Company-by-company evidence](docs/COMPANY_COVERAGE.md)
 
-The fixture begins with INR 1,000,000 in virtual cash. Orders use whole shares, a 1% volume participation cap, 10 basis points of slippage and a 5 basis point fee. Position, sector, cash, stress, turnover and drawdown checks govern the account. A fill commits cash, holdings, fees and ledger entries in one transaction. The basket rehearsal uses synthetic instruments and joint stresses. Splits and dividends have explicit accounting rules. This is an educational paper simulation with no brokerage connection or promised returns. [Paper policy and settlement](docs/PAPER.md)
+## How it works
 
-The live paper writer covers Infosys. It consumes a separate operator-authorized minute-bar feed and records orders and fills against canonical root forecast publications. Its controlled tests ran on SQLite and PostgreSQL. Verification with genuine licensed reference and execution data is still pending. [Operator setup](docs/PAPER.md#live-paper-execution)
+1. **Collect evidence.** The desk saves the filing, reporting period and source location with each observation. Comparable values feed the financial calculations. Qualifying government announcements carry their own citations.
+2. **Review the evidence.** With a model configured, three analysts take independent positions, review a peer objection and submit cited arguments to a separate judge. The application validates the selections and calculates the figures.
+3. **Keep the research history.** Each comparison points back to its saved report. You can reopen either version and inspect the evidence, assumptions and decision that belonged to it. [Architecture decisions](docs/DECISIONS.md)
 
-## Deploy and recover
+**Paper trading** is available through **Run synthetic demo**. It opens an isolated virtual account with ₹10 lakh and records simulated orders, fees and fills. The separate live stock-return forecast and paper execution paths require authorized market data. [Forecast methodology](docs/FORECASTS.md) · [Paper accounting](docs/PAPER.md)
 
-Build locally with `docker build -t pramaan-desk:local .`. The Render Blueprint supplies a Docker service and PostgreSQL. Set the provider secret privately. For PostgreSQL use `DESK_DATABASE_URL` and leave `DESK_DB` empty. Use `COOKIE_SECURE=1` with HTTPS. Check `/health` for the process and `/ready` for storage, then run a fixture and a live refresh to check the dependencies themselves.
+## Development
 
-If a provider fails, inspect **Source coverage** and **Run details and limitations**, or use the dated walkthrough for a demonstration. A fresh live refresh creates a separate attempt. The runbook covers migrations, restart recovery, free-tier database expiry and backups. [Render deployment](docs/DEPLOY.md) · [Submission checklist](docs/SUBMISSION.md)
+| Command | Purpose |
+| --- | --- |
+| `make verify` | Run the Python tests and check JavaScript syntax with Node.js |
+| `npm ci --prefix ui && make verify-accessibility` | Check the main interface states with axe on Node.js 22.12+ |
+| `make pdf-reader` | Install the optional Linux PDF and OCR dependencies |
+| `python3 -m desk fixture --symbol WIPRO` | Run a reproducible synthetic case for one company |
+| `make build` | Package the application and documentation in `dist/pramaan.tar.gz` |
 
-## Requirement coverage
+## Documentation
 
-| Requirement | Implemented behavior and verification |
-|---|---|
-| REQ-01 Company research | 14 companies with cited annual observations. News and sentiment where available. Licensed equity and benchmark coverage is outstanding. [Sources](docs/SOURCES.md) |
-| REQ-02 Analyst debate | Three analyst roles, peer challenges and separate synthesis. The walkthrough uses an actual seven-stage Gemini execution. [Demo](docs/DEMO.md) |
-| REQ-03 Defined forecasts | Reproducible finite scenarios, fixed horizon, revision history, exact-session outcome imports and corrections. [Forecasts](docs/FORECASTS.md) |
-| REQ-04 Citations | Inspect the filing accession, statement row, archive locator and the operands of the year-on-year calculation. [Source register](docs/SOURCES.md) |
-| REQ-05 Evidence checks | Corroboration, issuer withdrawal, time/basis checks and independently tested unfamiliar inputs. [Review](docs/REVIEW.md) |
-| REQ-06 Paper risk | Fixture ledger and separate live paper writer. Controlled verification covers costs, policy, expiry, drawdown and corporate actions. Licensed live acceptance is pending. [Policy](docs/PAPER.md) |
-| REQ-07 Explanations | Evidence notebook, objections, change conditions, paper effects and paired baseline/challenge results. [Walkthrough](docs/DEMO.md) |
-| REQ-08 Guardrails | Research/education labeling, distinct live and synthetic modes, and paper-only accounts. |
-| REQ-09 Judge input | Text, official URLs and bounded visually checked PDF excerpts enter the normal comparison pipeline. [Challenges](docs/CHALLENGES.md) · [PDF scope](docs/PDF.md) |
-| REQ-10 Delivery | Local source archive, screenshots, captioned video and Render Free Blueprint. Public deployment and platform submission are owner actions. [Deployment](docs/DEPLOY.md) · [Submission](docs/SUBMISSION.md) |
-
-The verification record covers the Python suite, 62 authored comparisons, 15 preregistered HTTP cases, Chromium at 320 and 390 px and a genuine Wipro source challenge. See the audit for the remaining market and hosting acceptance work. [Validation](docs/VALIDATION.md) · [Master audit](docs/MASTER_AUDIT.md)
+[Product walkthrough](docs/DEMO.md) · [Source register](docs/SOURCES.md) · [Validation results](docs/VALIDATION.md) · [Deployment and recovery](docs/DEPLOY.md) · [Implementation status](docs/MASTER_AUDIT.md)
