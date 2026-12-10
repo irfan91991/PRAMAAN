@@ -3,11 +3,12 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import io
 import os
+import socket
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from threading import Barrier
+from threading import Barrier, Thread
 
 from desk import paper, service, storage, workflow
 from research.evaluation import scoreboard
@@ -22,6 +23,35 @@ class DeskCase(unittest.TestCase):
         self.addCleanup(env.stop)
         storage.migrate()
         self.workspace = storage.session(None)
+
+    def test_health_and_readiness_support_head_without_a_body(self):
+        with service.ThreadingHTTPServer(("127.0.0.1", 0), service.Handler) as server:
+            def request(method, path):
+                with socket.create_connection(server.server_address, timeout=5) as client:
+                    client.sendall(f"{method} {path} HTTP/1.0\r\n\r\n".encode())
+                    with client.makefile("rb") as response:
+                        return response.read().split(b"\r\n\r\n", 1)
+
+            def check(path, status):
+                with self.subTest(path=path, status=status):
+                    get_headers, get_body = request("GET", path)
+                    head_headers, head_body = request("HEAD", path)
+                    self.assertEqual(head_headers.splitlines()[0].split()[1], str(status).encode())
+                    self.assertEqual(head_headers.splitlines()[0], get_headers.splitlines()[0])
+                    self.assertIn(f"Content-Length: {len(get_body)}".encode(), head_headers.splitlines())
+                    self.assertEqual(head_body, b"")
+
+            worker = Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                with patch.object(service, "live_dependencies", return_value={}):
+                    check("/health", 200)
+                    check("/ready", 200)
+                    with patch.object(storage, "database", side_effect=OSError):
+                        check("/ready", 503)
+            finally:
+                server.shutdown()
+                worker.join()
 
     def run_fixture(self, symbol="INFY"):
         run = storage.create(self.workspace,"fixture",symbol=symbol)

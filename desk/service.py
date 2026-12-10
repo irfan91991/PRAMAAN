@@ -124,7 +124,8 @@ class Handler(BaseHTTPRequestHandler):
             secure = "; Secure" if os.getenv("COOKIE_SECURE") == "1" else ""
             self.send_header("Set-Cookie", f"desk={self.workspace}; HttpOnly; SameSite=Strict; Path=/{secure}")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def dispatch(self, post=False):
         path = urlsplit(self.path).path
@@ -229,6 +230,9 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(500, {"error":"internal_error"})
 
     def do_GET(self):
+        self.handle_method(False)
+
+    def do_HEAD(self):
         self.handle_method(False)
 
     def do_POST(self):
