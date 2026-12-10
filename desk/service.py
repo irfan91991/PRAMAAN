@@ -129,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, post=False):
         path = urlsplit(self.path).path
+        if not post and path == "/favicon.ico":
+            return self.respond(200, (storage.ROOT / "ui/assets/favicon.ico").read_bytes(), "image/x-icon")
         assets = {"/assets/source-sans-3.woff2": "font/woff2", "/assets/fort-district.webp": "image/webp"}
         if not post and path in assets:
             return self.respond(200, (storage.ROOT / "ui" / path[1:]).read_bytes(), assets[path])

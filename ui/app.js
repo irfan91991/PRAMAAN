@@ -494,7 +494,7 @@ function research() {
     photo.width = 960;
     photo.height = 640;
     return [el("section", "research-entry",
-      el("div", "entry-content", el("h1", "", "Company research"),
+      el("div", "entry-content", el("h1", "", "Company ", el("em", "", "research")),
         p("Read the filings, challenge the findings, and follow the next result."), controls), photo),
       companyDirectory()];
   }

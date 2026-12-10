@@ -8,16 +8,16 @@
 :root {
   color-scheme: light;
   --paper: #ffffff;
-  --ground: #f3f4f3;
+  --ground: #f6f3ed;
   --ink: #202522;
   --muted: #525c56;
   --line: #d7dcd8;
   --control: #7b8980;
-  --accent: #a12640;
+  --accent: #922e4a;
   --accent-active: #7f1930;
   --accent-wash: #fbf0f2;
-  --soft: #f7f8f6;
-  --data: #51675b;
+  --soft: #f7f5ef;
+  --data: #3f6966;
   --serious-wash: #fff2e0;
   --serious-ink: #774b15;
   --sans: "Source Sans 3", system-ui, sans-serif;
@@ -35,7 +35,7 @@ body {
 }
 ::selection { background: #f3d2d8; color: #36131e; }
 .wrap { width: min(1240px, calc(100% - 2 * var(--rail))); margin-inline: auto; }
-header { position: sticky; top: 0; z-index: 4; background: var(--paper); border-bottom: 1px solid var(--line); }
+header { position: sticky; top: 0; z-index: 4; background: #fbf8f2; border-bottom: 1px solid #d8d1c7; }
 .bar { min-height: 64px; display: flex; align-items: stretch; gap: clamp(28px, 6vw, 82px); }
 .brand {
   display: inline-flex;
@@ -47,18 +47,7 @@ header { position: sticky; top: 0; z-index: 4; background: var(--paper); border-
   letter-spacing: -.045em;
   text-decoration: none;
 }
-.mark { width: 23px; height: 24px; position: relative; display: inline-block; flex: none; }
-.mark::before, .mark::after {
-  content: "";
-  position: absolute;
-  width: 14px;
-  height: 17px;
-  border: 2px solid var(--accent);
-  border-radius: 1px;
-  background: var(--paper);
-}
-.mark::before { inset: 2px 0 auto auto; }
-.mark::after { inset: 5px auto auto 1px; box-shadow: inset 0 -5px 0 var(--accent); }
+.mark { width: 32px; height: 32px; flex: none; background: url("/favicon.ico") center / contain no-repeat; }
 nav { display: flex; gap: clamp(20px, 3vw, 41px); align-items: stretch; }
 nav a {
   position: relative;
@@ -216,6 +205,25 @@ button.quiet-button:hover { background: var(--accent-wash); color: var(--accent)
   background: var(--paper);
   border: 1px solid var(--line);
 }
+/* The arched photograph echoes the stone windows of the Fort district. */
+.research-entry {
+  color: #fff6e8;
+  background: #39232f;
+  border-color: #39232f;
+  overflow: hidden;
+}
+.research-entry .entry-photo {
+  border-top-left-radius: 52% 88%;
+  filter: sepia(.38) contrast(1.06);
+  box-shadow: -5px 0 #dbac71;
+}
+.entry-content h1 em { color: #f6c485; font-family: Georgia, serif; font-weight: 400; }
+.research-entry .entry-content > p { color: #e5d6d9; }
+.entry-content button.primary { background: #f3bc78; color: #37212d; border-color: #f3bc78; }
+.entry-content button.primary:hover { background: #ffcf94; }
+.entry-content button.quiet-button { color: #f1dedc; text-decoration-color: #ba9ba1; }
+.entry-content button.quiet-button:hover { background: #513642; }
+.entry-content :focus-visible { outline-color: #ffd499; }
 .entry-content { padding: clamp(24px, 4.5vw, 62px); align-self: center; min-width: 0; }
 .entry-content h1 { font-size: clamp(37px, 5.45vw, 66px); line-height: .99; }
 .entry-content > p { max-width: 32ch; margin: 17px 0 26px; font-size: 19px; line-height: 1.35; color: var(--muted); }
@@ -248,7 +256,15 @@ button.quiet-button:hover { background: var(--accent-wash); color: var(--accent)
   text-align: left;
   padding: 11px 15px;
 }
-.company-entry:hover { background: var(--accent-wash); }
+.company-entry { position: relative; padding-right: 36px; }
+.company-entry::after {
+  content: "";
+  position: absolute; right: 18px; width: 7px; height: 7px;
+  border: solid #856e74; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
+.company-entry:is(:hover, :focus-visible) { background: #f5e9df; box-shadow: inset 3px 0 var(--accent); }
+.company-entry:is(:hover, :focus-visible)::after { transform: translateX(3px) rotate(45deg); }
+.company-entry .ticker { color: #334f4b; background: #e5eeea; }
 .company-entry strong { font-weight: 650; }
 .company-sector, .company-coverage { font-size: 14px; color: var(--muted); }
 
@@ -268,7 +284,9 @@ button.quiet-button:hover { background: var(--accent-wash); color: var(--accent)
 .thesis-notes { margin: 19px 0 21px; border-top: 1px solid var(--line); padding-top: 2px; }
 .thesis-notes dt { margin-top: 11px; font-size: 15px; font-weight: 700; }
 .thesis-notes dd { margin: 1px 0 0; color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
-.forecast { background: var(--soft); }
+.forecast { background: #edf2eb; }
+.report-lead, .comparison-sheet, .account-summary { border-top: 3px solid #53685e; }
+.directory .section-title h2, .page-title > h1 { font-family: Georgia, serif; font-weight: 500; letter-spacing: -.045em; }
 .forecast .outlook-metric { margin-top: 10px; color: var(--muted); font-size: 15px; }
 .prob { font-size: clamp(34px, 4.3vw, 56px); line-height: 1.02; letter-spacing: -.055em; font-weight: 695; margin: 8px 0 6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .filing-outlook .prob { font-size: clamp(27px, 3.4vw, 45px); }
@@ -522,6 +540,12 @@ td button { white-space: nowrap; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .company-entry::after { transition: transform 180ms ease-out; }
+  .entry-content { animation: enter-desk 430ms cubic-bezier(.2,.65,.3,1); }
+  .entry-photo { animation: open-arch 640ms cubic-bezier(.2,.65,.3,1); }
+  @keyframes enter-desk { from { transform: translateY(7px); } }
+  @keyframes open-arch { from { border-top-left-radius: 60% 95%; } }
+
   button, .button, nav a, summary, tr { transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease; }
   nav a::after, .audit summary::after, .evidence summary::after { transition: transform 180ms ease; }
   button:active:not(:disabled), .button:active { transform: translateY(1px); }
