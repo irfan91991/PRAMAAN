@@ -17,17 +17,23 @@ make bootstrap
 make dev
 ```
 
-Open [localhost:8787](http://127.0.0.1:8787), choose **Wipro**, and select **Start research**. The server creates and migrates a local SQLite database on first launch. The filing outlook works without an API key when two comparable annual figures are available.
+Open [localhost:8787](http://127.0.0.1:8787), choose **Tata Consultancy Services (TCS)**, and select **Start research**. The server creates and migrates a local SQLite database on first launch. The filing outlook works without an API key when two comparable annual figures are available.
 
 To enable the three analysts and synthesis judge, create a local `.env` from the example, set `GROQ_API_KEY`, then restart the server. The default model is Groq’s `openai/gpt-oss-120b`. The example also includes keys for Gemini and OpenAI and settings for PostgreSQL. [Configuration example](.env.example)
 
 ## Explore a report
 
+### Compare reported financials
+
+On the Research homepage, switch between **Revenue** and **Operating cash flow**, then select a year to see the reported amount and year-over-year change.
+
+![Infosys financials chart with operating cash flow selected, showing FY2024 through FY2026 and a 7.2% year-over-year decline in FY2026](docs/media/infosys-financials-chart.png)
+
 ### Follow a number back to the filing
 
-In the Wipro report below, two annual revenue figures drive the estimate. FY2025 revenue was ₹89,088.4 crore and FY2026 revenue was ₹92,624 crore. Repeating that growth rate gives an FY2027 estimate of **₹96,299.92 crore**. Select either revenue citation to inspect the source, or expand **Reproduce filing outlook** for the inputs and formula.
+In the TCS report below, two annual revenue figures drive the estimate. FY2025 revenue from operations was ₹2,55,324 crore and FY2026 revenue was ₹2,67,021 crore. Repeating that growth rate gives an FY2027 estimate of **₹2,79,253.87 crore**. Select either revenue citation to inspect the source, or expand **Reproduce filing outlook** for the inputs and formula.
 
-![Wipro research report showing the two reported revenue figures, the FY2027 estimate, filing citations and operating cash flow evidence](docs/media/wipro-filing-outlook.png)
+![TCS research report showing two reported revenue bars, a hatched FY2027 estimate, and citations for the two annual filings](docs/media/tcs-filing-outlook.png)
 
 ### Test an assumption
 

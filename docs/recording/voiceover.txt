@@ -1,0 +1,25 @@
+One line in this document takes the chance of Infosys beating the index from fifty-five percent to thirty-five. What happens to that simulated forecast when the same line is cut off?
+
+This is Pramaan, a research desk for Indian equities. On the homepage, Infosys reported higher revenue in fiscal twenty twenty-six, but operating cash flow fell about seven percent. Both numbers come from the same annual filing. Let’s open Tata Consultancy Services and see how a reported number becomes an estimate we can actually check.
+
+T C S reported about two lakh sixty-seven thousand crore rupees in revenue from operations. Clicking that figure takes me to the statement it came from. Back in the chart, the first two years are reported. The third is our estimate. If the last annual growth rate repeats, revenue reaches about two lakh seventy-nine thousand crore. Here are the two inputs, the growth rate and the formula.
+
+How well would that rule have worked a year earlier? It would have overshot the reported result by about one point three percent. For the coming year, the filing watchlist keeps the estimate and its target date together. A later research refresh can pair it with the actual figure once a matching filing arrives.
+
+Suppose growth slows by five percentage points. I’ll enter exactly that assumption. The two reported years stay the same. Next year’s estimate drops by more than thirteen thousand crore rupees. That whole difference comes from changing one assumption. I can reopen the original report whenever I want to challenge a different part of it.
+
+Now I’ll switch to the Infosys synthetic demo. We can follow the entire decision using invented financials and prices. The business analyst sees recovering demand in five percent sales growth. The skeptic asks whether investors have already priced that in. The market analyst asks how much of a move the index could explain. Open cross-examination and you can see one analyst take up another’s objection. The judge keeps that objection alongside the thesis.
+
+Fifty-five percent means scenarios carrying fifty-five percent of the weight put the stock ahead of the Nifty Fifty after twenty sessions. It could beat the index even if both fall. Move a little weight between outcomes and the estimate ranges from forty-five to sixty-five percent. You can inspect the assumptions behind that spread.
+
+Here’s what that judgment did in a ten lakh rupee practice account. The ledger shows a purchase of sixty-six shares. The fill price was just over twelve hundred rupees a share. Add the fee of thirty-nine rupees and sixty-five paise, and the cash debit comes to seventy-nine thousand three hundred twenty-six rupees and eleven paise. That debit explains the remaining balance.
+
+First, an anonymous note claims pricing has changed. Pramaan records the submission, looks for corroboration, and reuses the saved decision. Now I’ll make an explicit what-if. Shift the stock return down five percentage points. In this particular set of scenarios, none of the modeled outcomes still beats the index. The report labels this as a scenario.
+
+Here’s a stronger challenge. The simulated issuer corrected quarterly revenue from one thousand fifty crore to nine hundred fifty crore. Last year was one thousand crore. So what looked like five percent growth is actually a five percent decline. Pramaan finds the matching amendment, retires the old figure, and cuts the probability from fifty-five to thirty-five percent. The new comparison makes no paper proposal. The original account still has its sixty-six shares.
+
+Now for the document from the opening. In the first PDF, you can read the nine hundred fifty crore figure on the page. The document reader sees it too, and the desk can match the passage to the amendment. In the second PDF, the same sentence is in the text layer, but the amount falls off the edge of the page. This time the visual check fails. The original fifty-five percent decision stands.
+
+A correction supplies a replacement number. A withdrawal takes the old number off the table. This issuer notice withdraws the quarterly figure entirely, so the growth calculation loses an input. I can also ask what the report would say if I excluded that source myself. The second comparison records that I chose to leave it out. Anyone reviewing the two runs can tell who made that decision.
+
+Back in the original run, the probability is still fifty-five percent and the paper holding is still there. In the project’s recorded evaluation, all fifteen synthetic workflow cases passed. All thirteen comparisons preserved the original report and account. If you disagree with a conclusion in Pramaan, you can point to the exact source or assumption you would change, and see what follows.

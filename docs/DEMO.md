@@ -1,5 +1,9 @@
 # PRAMAAN walkthrough
 
+[Watch the narrated product demo](recording/pramaan-demo.mp4) (3 minutes 26 seconds, Gemini voiceover and English captions). The recording follows a TCS filing outlook and then challenges the Infosys synthetic account using text, scenarios, PDFs, a withdrawal notice and source exclusion.
+
+For a new recording, use the [timed script and shot list](recording/RECORDING_GUIDE.md). It includes a clean TTS track, two ready-to-upload challenge PDFs and the expected result for each take.
+
 ## Live walkthrough without a market feed
 
 1. Select TCS and click **Refresh live research**. Open **Annual filing outlook** and follow the two annual revenue citations. Show **Reproduce filing outlook**, then **Check against a past filing** to compare the same calculation with actual FY2026 revenue.
