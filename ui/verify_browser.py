@@ -113,6 +113,9 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
     browser.wait("document.querySelector('[aria-label^=\"Run synthetic demo\"]:enabled')")
     if browser.script("return state.run !== null"):
         raise AssertionError("A new visit should wait for the visitor to choose a research mode")
+    browser.script("const s=document.querySelector('[aria-label=\"Search companies\"]'); s.value='pharmaceuticals'; s.dispatchEvent(new Event('input'))")
+    browser.wait("document.querySelectorAll('.company-entry').length === 2")
+    browser.wait("document.querySelector('.directory-count').textContent === '2 companies'")
     browser.script("document.querySelector('[aria-label^=\"Run synthetic demo\"]').click()")
     browser.wait("document.querySelector('.evidence') && document.querySelector('.prob')?.textContent.includes('%')")
     baseline = browser.script('return sessionStorage.getItem("pramaan.run")')
@@ -159,13 +162,13 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
     def select_baseline():
         click('nav [href="#research"]')
         browser.script("const s=document.querySelector('[aria-label=\"Open a saved run\"]'); s.value=arguments[0]; s.dispatchEvent(new Event('change'))", baseline)
-        browser.wait("document.querySelector('.meta .tag')?.textContent === 'fixture' && !document.querySelector('.actions button').disabled")
+        browser.wait("state.run?.mode === 'fixture' && !document.querySelector('.actions button').disabled")
         browser.script("scrollTo({top:0,behavior:'instant'})")
 
     try:
         if live:
             click(".actions button.primary")
-            browser.wait("document.querySelector('.meta .tag')?.textContent === 'live' && !document.querySelector('.actions button').disabled", timeout=200)
+            browser.wait("state.run?.mode === 'live' && !document.querySelector('.actions button').disabled", timeout=200)
             run = browser.script("return state.run")
             phases = [c["stage"] for c in run["result"]["model_calls"] if c["status"] == "validated"]
             filings = [i for i in run["items"] if i["kind"] == "filing" and not i["fixture"]]
@@ -233,7 +236,7 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
         hold(1)
         caption("The fixture account shows virtual cash, holdings and the recorded paper order.")
         click('nav [href="#portfolio"]')
-        browser.wait("document.body.innerText.includes('Order ledger') && document.querySelector('.prob')?.textContent.includes('₹')")
+        browser.wait("document.body.innerText.includes('Order ledger') && document.querySelector('.account-summary dd')?.textContent.includes('₹')")
         browser.wait("document.title.includes('Paper portfolio') && document.querySelector('table caption')?.textContent === 'Holdings'")
         browser.script("document.querySelector('.skip').click()")
         browser.wait("location.hash === '#portfolio' && document.activeElement.id === 'workspace'")
@@ -242,7 +245,7 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
         print("Isolated fixture account rendered", flush=True)
         hold(3)
         browser.script("const h=Array.from(document.querySelectorAll('h2')).find(e=>e.textContent==='Paper fills');h.scrollIntoView({block:'start'})")
-        browser.wait("document.body.innerText.includes('cash change') && document.body.innerText.includes('fee')")
+        browser.wait("document.querySelector('main').innerText.includes('Net cash change') && document.querySelector('main').innerText.includes('Fee')")
         caption("The ledger records the fill price, whole shares, transaction fee, observation time and cash change.")
         screenshot("fixture-fill")
         hold(4)
@@ -264,7 +267,7 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
         hold(4)
         print("Hypothetical comparison recorded and baseline remains selectable", flush=True)
         click('nav [href="#research"]')
-        browser.wait("document.querySelector('.notice-text')?.textContent.includes('Hypothetical premise')")
+        browser.wait("document.querySelector('#screen .notice-text')?.textContent.includes('Scenario stock return -5 percentage points')")
         browser.script("scrollTo({top:0,behavior:'smooth'})")
         hold(2)
         click('nav [href="#challenge"]')
@@ -273,7 +276,7 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
         browser.script("const t=document.querySelector('textarea'); t.value='An anonymous desk note claims pricing has changed.'; t.dispatchEvent(new Event('input'))")
         hold(2)
         click('button[type="submit"]')
-        browser.wait("document.querySelector('#screen')?.innerText.includes('unverified') && !document.querySelector('button[type=submit]').disabled")
+        browser.wait("document.querySelector('.decision-note h3')?.textContent.toLowerCase() === 'unverified' && !state.busy")
         scroll("#screen .section-title")
         hold(3)
         print("Unfamiliar text remains unverified", flush=True)
@@ -284,7 +287,7 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
         browser.script("const t=document.querySelector('textarea'); t.value=arguments[0]; t.dispatchEvent(new Event('input'))", filing)
         hold(2)
         click('button[type="submit"]')
-        browser.wait("document.querySelector('#screen')?.innerText.includes('corroborated') && !document.querySelector('button[type=submit]').disabled")
+        browser.wait("document.querySelector('.decision-note h3')?.textContent.toLowerCase().includes('corroborated') && !state.busy")
         scroll("#screen .section-title")
         caption("The desk corroborates the fixture amendment. The corrected revenue changes the paper decision.")
         screenshot("fixture-amendment")
@@ -297,7 +300,7 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
         caption("A second, separate fixture comparison checks an issuer withdrawal against the original filing.")
         hold(3)
         click('button[type="submit"]')
-        browser.wait("document.querySelector('#screen')?.innerText.includes('issuer retraction') && !document.querySelector('button[type=submit]').disabled")
+        browser.wait("document.querySelector('.decision-note h3')?.textContent.toLowerCase().includes('issuer retraction') && !state.busy")
         scroll("#screen .section-title")
         caption("The withdrawal removes the revenue observation and its derived claim. The retained parent remains available.")
         screenshot("fixture-withdrawal")
@@ -351,6 +354,16 @@ def verify(browser, url, media, live=False, pdf_review=None, axe_path=None):
         browser.wait("!state.busy && state.run?.challenge?.decision === 'removed_from_comparison' && "
                      "document.querySelector('#screen').innerText.includes('Proposed portfolio consequence')")
         print("Maruti demo, dated source removal, and switching to Portfolio during comparison passed", flush=True)
+
+        browser.call("/goog/cdp/execute", {"cmd": "Emulation.setEmulatedMedia", "params": {
+            "features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}})
+        click('nav [href="#research"]')
+        browser.wait("state.page === 'research' && document.querySelector('.evidence summary')")
+        click(".evidence summary")
+        browser.wait("document.querySelector('.evidence[open] .detail')")
+        assert browser.script("return document.querySelector('#screen').getAnimations().length === 0 && "
+                              "getComputedStyle(document.querySelector('.evidence[open] .detail')).animationName === 'none'")
+        print("Reduced motion disables view and disclosure animations", flush=True)
     finally:
         if recorder:
             recorder.close()

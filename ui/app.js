@@ -28,6 +28,7 @@ const fmtTime = (value) => {
       }).format(date) + " IST";
 };
 const label = (value) => String(value ?? "").replaceAll("_", " ");
+const modeLabel = { live: "Live research", fixture: "Synthetic demo", replay: "Comparison", hypothetical: "Scenario" };
 const pct = (n) =>
   Number.isFinite(n)
     ? new Intl.NumberFormat("en-IN", {
@@ -43,14 +44,14 @@ const inr = (n) =>
         maximumFractionDigits: 2,
       }).format(n)
     : "Unavailable";
-const filingAmount = (value, unit, compact = false) => {
+const filingAmount = (value, unit, readable = false) => {
   if (value == null || !Number.isFinite(Number(value))) return "Outside the scenario range";
   const n = Number(value);
-  const formatted = new Intl.NumberFormat("en-IN", {
-    ...(compact && ["INR", "USD"].includes(unit) && Math.abs(n) >= 100_000 ? { notation: "compact" } : {}),
-    maximumFractionDigits: 2,
-  }).format(n);
-  return `${formatted} ${unit}`;
+  const format = (amount) => amount.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  if (readable && unit === "INR" && Math.abs(n) >= 10_000_000) return `₹${format(n / 10_000_000)} crore`;
+  if (readable && /^INR(?: |$)/.test(unit)) return `₹${format(n)}${unit.slice(3)}`;
+  if (readable && unit === "USD" && Math.abs(n) >= 1_000_000) return `US$${format(n / 1_000_000)} million`;
+  return `${format(n)} ${unit}`;
 };
 const arr = (x) => (Array.isArray(x) ? x : []);
 function el(tag, cls, ...children) {
@@ -63,7 +64,6 @@ function el(tag, cls, ...children) {
 }
 const p = (text) => el("p", "", text);
 const small = (text) => el("p", "small", text);
-const over = (text) => el("div", "overline", text);
 const tag = (text, warn = false) =>
   el("span", "tag" + (warn ? " warn" : ""), label(text));
 const section = (title, extra) =>
@@ -135,6 +135,7 @@ async function busy(message, fn, resultSelector) {
     .querySelectorAll("button, select, input, textarea")
     .forEach((n) => (n.disabled = true));
   noticeText(message);
+  notice.dataset.working = "";
   screen.setAttribute("aria-busy", "true");
   let completed = false;
   try {
@@ -148,6 +149,7 @@ async function busy(message, fn, resultSelector) {
     const active = document.activeElement;
     const needsFocus = active === document.body || screen.contains(active) || notice.contains(active);
     state.busy = false;
+    delete notice.dataset.working;
     screen.removeAttribute("aria-busy");
     render();
     if (needsFocus) {
@@ -216,17 +218,14 @@ function startRun(mode) {
 function runTag() {
   const r = state.run;
   if (!r) return null;
-  const mode =
-    r.origin_mode && r.origin_mode !== r.mode
-      ? r.mode + " · " + r.origin_mode + " baseline"
-      : r.mode;
-  return tag(mode, r.mode !== "live");
+  const mode = modeLabel[r.mode] || label(r.mode);
+  return tag(r.origin_mode === "fixture" && r.mode !== "fixture" ? `${mode} from demo` : mode, r.mode !== "live");
 }
-function heading(kicker, name, sub, actions) {
+function heading(name, sub, actions) {
   return el(
     "div",
     "title-row",
-    el("div", "", over(kicker), el("h1", "", name), sub),
+    el("div", "page-title", el("h1", "", name), sub),
     actions,
   );
 }
@@ -237,14 +236,14 @@ function runMeta() {
         "div",
         "meta",
         runTag(),
-        el("span", "", r.status === "degraded" && r.result?.filing_outlook ? "Filing research ready" : label(r.status)),
-        el("span", "", "Run created · " + fmtTime(r.created_at)),
+        r.status !== "succeeded" ? el("span", "", r.status === "degraded"
+          ? (r.result?.filing_outlook ? "Filing research ready" : "Partial coverage") : label(r.status)) : null,
         r.knowledge_cutoff
-          ? el("span", "", (r.parent_id ? "Baseline cutoff · " : "Evidence cutoff · ") + fmtTime(r.knowledge_cutoff))
+          ? el("span", "", (r.parent_id ? "Baseline cutoff " : "Evidence cutoff ") + fmtTime(r.knowledge_cutoff))
           : null,
-        r.delta_cutoff ? el("span", "", "Added evidence cutoff · " + fmtTime(r.delta_cutoff)) : null,
+        r.delta_cutoff ? el("span", "", "New evidence through " + fmtTime(r.delta_cutoff)) : null,
       )
-    : small("No research run selected.");
+    : null;
 }
 function evidenceLinks(ids) {
   const links = el("div", "links");
@@ -252,7 +251,7 @@ function evidenceLinks(ids) {
     const item = arr(state.run?.items).find((x) => x.id === id);
     if (!item) continue;
     links.append(
-      button(item.title || id, () => {
+      button(item.period_end && item.metric ? `${label(item.metric)} · ${item.period_end}` : item.title || id, () => {
         if (state.page === "research") {
           showEvidence(id);
         } else {
@@ -270,7 +269,7 @@ function showEvidence(id) {
   );
   if (node) {
     node.open = true;
-    node.scrollIntoView({ block: "center" });
+    node.scrollIntoView({ block: "center", behavior: window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches ? "smooth" : "instant" });
     node.querySelector("summary").focus({ preventScroll: true });
   }
 }
@@ -307,20 +306,21 @@ function evidenceItem(item) {
     item.coverage ? small(item.coverage) : null,
     item.distribution_locator ? small(item.distribution_locator) : null,
   );
-  for (const [title, href] of [["Open source ↗", item.url], ["Retrieved data ↗", item.distribution_url],
-                               ["Source licence ↗", item.licence_url]]) {
+  for (const [title, href] of [["Open source", item.url], ["Retrieved data", item.distribution_url],
+                               ["Source licence", item.licence_url]]) {
     try {
       const url = new URL(href);
       if (["https:", "http:"].includes(url.protocol)) {
         const a = link(title, url.href);
         a.target = "_blank";
         a.rel = "noopener noreferrer";
-        a.setAttribute("aria-label", title.replace(" ↗", "") + " · " + (item.title || "Evidence record") + " (opens in a new tab)");
+        a.setAttribute("aria-label", `${title} for ${item.title || "evidence record"} (opens in a new tab)`);
         detail.append(a);
       }
     } catch {}
   }
-  node.append(el("summary", "", item.title || "Evidence record"), detail);
+  node.append(el("summary", "", el("span", "", item.title || "Evidence record"),
+    item.period_end ? el("span", "source-date", item.period_end) : null), detail);
   return node;
 }
 function audit(title, ...nodes) {
@@ -360,7 +360,7 @@ function historySelect() {
     const op = el(
       "option",
       "",
-      (r.symbol || "INFY") + " · " + label(r.mode) + " · " + fmtTime(r.created_at),
+      `${r.symbol || "INFY"} — ${modeLabel[r.mode] || label(r.mode)}, ${fmtTime(r.created_at)}`,
     );
     op.value = r.id;
     sel.append(op);
@@ -373,18 +373,62 @@ function historySelect() {
   };
   return sel;
 }
+function companyDirectory() {
+  const search = el("input", "company-search");
+  search.type = "search";
+  search.placeholder = "Name, symbol or sector";
+  search.setAttribute("aria-label", "Search companies");
+  const list = el("ul", "company-list");
+  const count = el("p", "small directory-count");
+  count.setAttribute("role", "status");
+  function filter() {
+    const query = search.value.toLowerCase().trim();
+    const matches = state.instruments.filter((item) =>
+      [item.name, item.symbol, item.sector].some((field) => field?.toLowerCase().includes(query)));
+    count.textContent = `${matches.length} ${matches.length === 1 ? "company" : "companies"}`;
+    list.replaceChildren(...matches.map((item) => {
+      const entry = button("", () => {
+        state.selectedSymbol = item.symbol;
+        startRun("live");
+      });
+      entry.className = "company-entry";
+      entry.append(el("span", "ticker", item.symbol), el("strong", "", item.name),
+        el("span", "company-sector", item.sector), el("span", "company-coverage", item.coverage?.[0] || ""));
+      return el("li", "", entry);
+    }));
+  }
+  search.addEventListener("input", filter);
+  filter();
+  return el("section", "directory", el("div", "section-title", el("h2", "", "Browse companies"), search), list, count);
+}
+function filingPlot(outlook) {
+  const rows = [
+    {date: outlook.prior_end, value: outlook.prior_value},
+    {date: outlook.reference_end, value: outlook.latest_value},
+    {date: outlook.target_end, value: outlook.projected_value, estimate: true},
+  ].filter((row) => row.value != null && Number.isFinite(Number(row.value)) && Number(row.value) >= 0);
+  const maximum = Math.max(...rows.map((row) => Number(row.value)), 1);
+  return el("ul", "filing-plot", rows.map(({date, value, estimate}) => {
+    const bar = el("span", "plot-bar");
+    bar.style.setProperty("--bar-size", `${Number(value) / maximum * 100}%`);
+    bar.setAttribute("aria-hidden", "true");
+    return el("li", estimate ? "estimate" : "",
+      el("span", "plot-year", `FY ${date.slice(0, 4)}${estimate ? " est." : ""}`),
+      el("span", "plot-value", filingAmount(value, outlook.unit, true)), bar);
+  }));
+}
 function outlookCard(outlook, canOpenWatchlist) {
   if (!outlook) return el("article", "forecast filing-outlook",
-    over("Annual filing outlook"), p("This report needs two comparable annual figures. Refresh research to check the latest statements."));
+    el("h2", "", "Annual filing outlook"), p("This report needs two comparable annual figures. Refresh research to check the latest statements."));
   const past = outlook.historical_check;
   return el("article", "forecast filing-outlook",
-    over("Annual filing outlook"),
-    el("h2", "", outlook.metric_label),
+    el("h2", "", "Annual filing outlook"),
+    el("p", "outlook-metric", outlook.metric_label),
     el("div", "prob", filingAmount(outlook.projected_value, outlook.unit, true)),
-    p(`Trend estimate for the year ending ${outlook.target_end}`),
-    small(`Latest reported figure · ${filingAmount(outlook.latest_value, outlook.unit, true)} · ${outlook.reference_end}`),
-    small(outlook.scenario_applied ? `Scenario assumption · ${pct(outlook.applied_growth)} annual growth` :
-      `If the latest reported annual change (${pct(outlook.historical_growth)}) repeats`),
+    small(`Estimate for the year ending ${outlook.target_end}`),
+    filingPlot(outlook),
+    small(outlook.scenario_applied ? `Scenario assumes ${pct(outlook.applied_growth)} annual growth.` :
+      `Assumes the last annual change of ${pct(outlook.historical_growth)} repeats.`),
     outlook.years > 1 ? small(`The latest covered filing is ${outlook.years} fiscal years before the target.`) : null,
     evidenceLinks(outlook.evidence_ids),
     audit("Reproduce filing outlook", valueNode({
@@ -408,9 +452,7 @@ function research() {
   selectCompany.setAttribute("aria-label", "Company to research");
   const groups = new Map();
   for (const instrument of state.instruments) {
-    const source = instrument.coverage?.[0];
-    const option = el("option", "", instrument.name + " · " + instrument.symbol +
-      (source ? " · " + source : ""));
+    const option = el("option", "", `${instrument.name} (${instrument.symbol})`);
     option.value = instrument.symbol;
     const sector = instrument.sector || "Companies";
     if (!groups.has(sector)) {
@@ -424,7 +466,7 @@ function research() {
   selectCompany.value = state.selectedSymbol;
   selectCompany.disabled = state.busy;
   const demo = button("Run synthetic demo", () => startRun("fixture"));
-  const refresh = button("Refresh live research", () => startRun("live"), true);
+  const refresh = button(r ? "Refresh research" : "Start research", () => startRun("live"), true);
   const labelActions = () => {
     const instrument = companyFor(state.selectedSymbol);
     const name = instrument.name;
@@ -438,31 +480,27 @@ function research() {
     labelActions();
   };
   labelActions();
-  const head = heading(
-    r ? "NSE · " + company.symbol + (company.sector ? " · " + company.sector : "") : "NSE-listed companies",
-    r ? company.name : "Company research",
-    runMeta(),
-    el(
-      "div",
-      "actions",
-      el("label", "company-select", el("span", "small",
-        state.instruments.length + (state.instruments.length === 1 ? " listed company" : " listed companies")), selectCompany),
-      historySelect(),
-      demo,
-      refresh,
-    ),
+  demo.classList.add("quiet-button");
+  const controls = el("div", "actions research-actions",
+    el("label", "company-select", el("span", "field-label", "Company"), selectCompany),
+    refresh,
+    historySelect(),
+    demo,
   );
-  if (!r)
-    return [
-      head,
-      el(
-        "div",
-        "empty",
-        state.busy
-          ? "Opening the research desk…"
-          : "Choose a company and run live research to inspect its filings and build a filing outlook.",
-      ),
-    ];
+  if (!r) {
+    const photo = el("img", "entry-photo");
+    photo.src = "/assets/fort-district.webp";
+    photo.alt = "";
+    photo.width = 960;
+    photo.height = 640;
+    return [el("section", "research-entry",
+      el("div", "entry-content", el("h1", "", "Company research"),
+        p("Read the filings, challenge the findings, and follow the next result."), controls), photo),
+      companyDirectory()];
+  }
+  const head = [heading(company.name, el("div", "company-context",
+    el("div", "issuer-meta", el("span", "ticker", company.symbol), company.sector ? el("span", "small", company.sector) : null),
+    runMeta())), controls];
   const res = r.result || {},
     j = res.judge || {},
     f = res.forecast || {},
@@ -485,7 +523,7 @@ function research() {
   const forecast = el(
     "article",
     "forecast",
-    over(synthetic ? "Synthetic forecast · 20 simulated sessions" : "Forecast · 20 NSE sessions"),
+    el("h2", "", synthetic ? "Simulated outlook" : "Market outlook"),
     el("div", "prob", prob),
     p("Chance of outperforming the NIFTY 50"),
     Number.isFinite(f.p_outperform)
@@ -494,7 +532,7 @@ function research() {
     track,
     small(f.reason || "The forecast is unavailable."),
     synthetic ? small("The demo uses the same invented financials and market assumptions for every company.") : null,
-    small("Method · " + label(f.method || "unavailable")),
+    f.method ? small(label(f.method) + " over 20 sessions") : null,
     Number.isFinite(f.weight_sensitivity?.low) && Number.isFinite(f.weight_sensitivity.high)
       && Number.isFinite(f.weight_sensitivity.max_weight_shift)
       ? small("Assumption sensitivity · Moving up to " +
@@ -531,11 +569,12 @@ function research() {
     ...["filing", "price"].map((kind) =>
       supported.find((c) => c.evidence_id && c.evidence_id === findRecent(kind)?.id),
     ),
-  ].filter((claim, i, all) => claim && all.indexOf(claim) === i);
+  ].filter((claim, i, all) => claim && all.indexOf(claim) === i && !j.thesis?.includes(claim.text)).slice(0, 2);
+  const distinctRisk = j.objection && !j.thesis?.includes(j.objection);
   const analysts = arr(res.analysts).map((a) =>
-    panel(
-      over(a.role),
-      el("h3", "", a.position),
+    el("li", "analysis-entry",
+      el("h3", "", a.role),
+      p(a.position),
       small(a.objection),
       evidenceLinks(a.evidence_ids),
     ),
@@ -555,71 +594,34 @@ function research() {
       ? el(
           "div",
           "notice-text",
-          "Hypothetical premise · " + res.scenario_premise,
+          el("strong", "", "Scenario "), res.scenario_premise,
         )
       : null,
     el(
       "div",
-      "split",
-      el(
-        "article",
-        "hero",
-        over("Desk thesis"),
-        el("h2", "", j.thesis || "A thesis is unavailable for this run."),
-        viewLink("Challenge this thesis →", "challenge"),
+      "split report-lead",
+      el("div", "report-stack",
+        el("article", "research-summary",
+          el("h2", "", "Research summary"),
+          el("p", "thesis-text", j.thesis || "A thesis is unavailable for this run."),
+          el("dl", "thesis-notes",
+            distinctRisk ? [el("dt", "", "Main risk"), el("dd", "", j.objection)] : null,
+            el("dt", "", "What to watch"), el("dd", "", j.change_condition || "No change condition recorded."),
+            el("dt", "", "Portfolio"), el("dd", "", risk.action === "PROPOSE" ? el("strong", "", "Paper proposal. ") : null,
+              risk.reason || "No proposal recorded.")),
+          viewLink("Challenge this thesis", "challenge")),
+        keyClaims.length ? el("section", "summary-evidence", el("h2", "", "Key evidence"),
+          el("ul", "analysis-list", keyClaims.map((c) => el("li", "analysis-entry", p(c.text),
+            evidenceLinks(c.evidence_ids || [c.evidence_id]))))) : null,
       ),
       synthetic ? forecast : outlookCard(res.filing_outlook, r.mode === "live"),
     ),
-    section("Reading the thesis"),
-    el(
-      "div",
-      "grid",
-      panel(
-        over("Strongest objection"),
-        p(j.objection || "No objection recorded."),
-      ),
-      panel(
-        over("What would change the view"),
-        p(j.change_condition || "No change condition recorded."),
-      ),
-      panel(
-        over("Paper decision"),
-        el("h3", "", label(risk.action || "Unavailable")),
-        p(risk.reason || "No proposal recorded."),
-      ),
-    ),
-    keyClaims.length
-      ? [
-          section("Key evidence"),
-          el(
-            "div",
-            "grid",
-            keyClaims.map((c) =>
-              panel(
-                over(label(c.type)),
-                p(c.text),
-                evidenceLinks(c.evidence_ids || [c.evidence_id]),
-              ),
-            ),
-          ),
-        ]
-      : null,
-    section(
-      "Evidence notebook",
-      el("span", "small", arr(r.items).length + " source records"),
-    ),
-    arr(r.items).length
-      ? arr(r.items).map(evidenceItem)
-      : el("div", "empty", "No source records in this run."),
-    section(
-      "Analyst perspectives",
-      analysts.length ? el("span", "small", label(res.model_status)) : null,
-    ),
-    analysts.length
-      ? el("div", "grid", analysts)
-      : el("div", "empty", res.filing_outlook
-        ? "The filing outlook is ready. Refresh live research to retry the analyst debate."
-        : "Refresh live research to retry the analyst debate."),
+    el("div", "split report-details",
+      el("section", "", section("Evidence notebook", el("span", "small", `${arr(r.items).length} source records`)),
+        arr(r.items).length ? arr(r.items).map(evidenceItem) : el("div", "empty", "No source records in this run.")),
+      el("section", "", section("Analyst perspectives"), analysts.length
+        ? el("ul", "analysis-list", analysts)
+        : small("Refresh research to retry the analyst debate."))),
     section("Research audit"),
     arr(r.source_issues).length ? audit("Source coverage", el("ul", "", r.source_issues.map(issue => el("li", "", issue)))) : null,
     audit(
@@ -711,21 +713,10 @@ function portfolio() {
   const a = state.portfolio;
   const fallbackWatch = usesFilingWatch();
   const head = heading(
-    fallbackWatch ? "Research portfolio" : "Paper account",
     fallbackWatch ? "Filing watchlist" : "Paper portfolio",
-    el(
-      "div",
-      "meta",
-      tag(
-        fallbackWatch ? "Annual filings" : state.run?.mode === "fixture"
-          ? "Isolated fixture account"
-          : state.run?.parent_id
-            ? "Comparison proposal only"
-            : "Live paper account",
-        state.run?.mode !== "live",
-      ),
-      fallbackWatch ? "Follow the next comparable annual report" : "Virtual holdings and order history",
-    ),
+    fallbackWatch ? small("Estimates and reported outcomes from your saved research.") :
+      el("div", "meta", tag(state.run?.mode === "fixture" ? "Synthetic account" : state.run?.parent_id ?
+        "Comparison only" : "Live paper account", state.run?.mode !== "live")),
     button(fallbackWatch ? "Refresh watchlist" : "Refresh account", () =>
       busy(fallbackWatch ? "Reading your filing watchlist…" : "Reading the paper account…", fetchPortfolio),
     ),
@@ -748,7 +739,7 @@ function portfolio() {
       resolved.length ? ledgerTable("Reported outcomes", ["Company", "Annual measure", "Year ending", "Trend estimate", "Reported", "Filing"],
         resolved.map(item => [companyFor(item.symbol).name, item.metric_label, item.target_end,
           filingAmount(item.projected_value, item.unit, true), filingAmount(item.actual_value, item.unit, true), open(item.outcome_run_id)]), "") : null,
-      viewLink("Open company research", "research"),
+      !waiting.length && !resolved.length ? viewLink("Open company research", "research") : null,
     ];
   }
   if (!a)
@@ -767,7 +758,7 @@ function portfolio() {
       head,
       section("Proposed portfolio consequence", runTag()),
       panel(
-        over(label(state.run.result?.risk?.action || "Unavailable")),
+        el("strong", "", label(state.run.result?.risk?.action || "Unavailable")),
         p(state.run.result?.risk?.reason || "No proposal recorded."),
         small("This comparison has no funded account. Holdings, cash and fills belong to the original account."),
         viewLink("Inspect the change report", "challenge"),
@@ -775,28 +766,15 @@ function portfolio() {
     ];
   const orders = arr(a.orders),
     positions = arr(a.positions);
-  const list = (records, fallback) =>
-    records.length
-      ? panel(records.map((o) => el("div", "record", valueNode(o))))
-      : el("div", "empty", fallback);
   return [
     head,
-    el(
-      "div",
-      "grid",
-      panel(over("Available cash"), el("div", "prob", inr(a.cash_inr))),
-      panel(
-        over("Open positions"),
-        el("div", "prob", String(positions.length)),
-      ),
-      panel(over("Recorded orders"), el("div", "prob", String(orders.length))),
-    ),
-    a.halt_reason ? panel(over("Account valuation paused"), p(a.halt_reason)) : null,
-    a.nav_inr != null ? panel(
-      over("Account risk"),
-      p("Portfolio value " + inr(a.nav_inr) + " · Peak " + inr(a.peak_inr) + " · Drawdown " + pct(a.drawdown)),
-      small(a.halt_reason || a.status),
-    ) : null,
+    el("dl", "account-summary", [
+      ["Available cash", inr(a.cash_inr)], ["Open positions", String(positions.length)],
+      ["Recorded orders", String(orders.length)],
+      ...(a.nav_inr != null ? [["Portfolio value", inr(a.nav_inr)], ["Drawdown", pct(a.drawdown)]] : []),
+    ].map(([title, value]) => el("div", "", el("dt", "", title), el("dd", "", value)))),
+    a.halt_reason ? el("p", "account-notice", a.halt_reason) : null,
+    a.nav_inr != null ? el("div", "meta account-note", el("span", "", a.status), el("span", "", `Peak value ${inr(a.peak_inr)}`)) : null,
     section("Holdings"),
     ledgerTable(
       "Holdings",
@@ -839,18 +817,14 @@ function portfolio() {
     a.ledger
       ? [
           section("Paper fills"),
-          list(
-            arr(a.ledger).map((entry) => ({
-              instrument: entry.symbol || "INFY",
-              shares: entry.quantity_delta,
-              execution_price: inr(entry.price / 100),
-              fee: inr(entry.fee / 100),
-              cash_change: inr(entry.cash_delta / 100),
-              observation_time: fmtTime(entry.observed),
-              order_id: entry.order_id,
-            })),
+          ledgerTable("Paper fills", ["Instrument", "Shares", "Price", "Fee", "Net cash change", "Observed"],
+            arr(a.ledger).map((entry) => [entry.symbol || "INFY", entry.quantity_delta,
+              inr(entry.price / 100), inr(entry.fee / 100), inr(entry.cash_delta / 100), fmtTime(entry.observed)]),
             "No fills recorded.",
           ),
+          arr(a.ledger).length ? audit("Fill references", valueNode(arr(a.ledger).map(entry => ({
+            instrument: entry.symbol || "INFY", observed: fmtTime(entry.observed), order_id: entry.order_id,
+          })))) : null,
         ]
       : null,
     a.stress_loss_inr
@@ -876,7 +850,7 @@ function portfolio() {
       ? [
           section("Selected run proposal", runTag()),
           panel(
-            over(label(state.run.result?.risk?.action || "Unavailable")),
+            el("strong", "", label(state.run.result?.risk?.action || "Unavailable")),
             p(state.run.result?.risk?.reason || "No proposal recorded."),
             viewLink("Open research", "research"),
           ),
@@ -891,6 +865,20 @@ const methods = {
   hypothetical: "Run a hypothetical scenario",
   remove: "Compare without a source",
 };
+const decisions = {
+  already_in_snapshot: "Already in the saved report",
+  conflicting_evidence: "Sources disagree",
+  corroborated: "Evidence corroborated",
+  different_issuer: "Source is for a different company",
+  duplicate_bulletin: "Bulletin already reviewed",
+  incomplete_verification: "Review incomplete",
+  issuer_retraction: "Issuer retraction",
+  publisher_withdrawal: "Publisher withdrawal",
+  removed_from_comparison: "Source excluded from this comparison",
+  scenario_premise: "Assumption tested",
+  unverified: "Unverified",
+  verification_unavailable: "Source verification unavailable",
+};
 const draft = { kind: "evidence", text: "", file: null };
 function changeView() {
   const r = state.run,
@@ -898,14 +886,14 @@ function changeView() {
   if (!r?.parent_id) return null;
   const diff = r.changes;
   const comparison = (title, base, current) =>
-    panel(
-      over(title),
-      el(
+    el("div", "comparison-line",
+      el("div", "comparison-title", el("h3", "", title), base === current ? el("span", "small", "No change") : null),
+      base === current ? el("p", "comparison-result", base ?? "Unavailable") : el(
         "div",
         "compare",
         [
-          ["Saved baseline", base],
-          ["Challenge run", current],
+          ["Before", base],
+          ["After", current],
         ].map(([t, v]) => el("div", "", small(t), p(v ?? "Unavailable"))),
       ),
     );
@@ -923,15 +911,12 @@ function changeView() {
   title.tabIndex = -1;
   return [
     changeHeading,
-    small("Compared with saved run " + r.parent_id),
     r.challenge
-      ? panel(
-          over("Evidence decision"),
-          el("h3", "", label(r.challenge.decision)),
-          p(r.challenge.text),
-          small("Submission channel · " + label(r.challenge.kind)),
+      ? el("article", "decision-note",
+          el("h3", "", decisions[r.challenge.decision] || label(r.challenge.decision)),
+          el("p", "submitted-evidence", r.challenge.text),
           r.challenge.kind === "pdf" ? small(r.challenge.completeness) : null,
-          r.challenge.delta_timing ? small("Evidence availability · " + label(r.challenge.delta_timing)) : null,
+          r.challenge.delta_timing ? small(r.challenge.delta_timing === "after_baseline" ? "Published after the original report" : "Already public when the original report ran") : null,
           arr(r.result?.judge?.applied_development_ids).length && !r.reused_decision
             ? el("div", "record", small("Filing developments used in synthesis"), evidenceLinks(r.result.judge.applied_development_ids))
             : null,
@@ -941,8 +926,7 @@ function changeView() {
         )
       : null,
     r.method_changes && Object.keys(r.method_changes).length
-      ? panel(over("Research method changed"), p("This comparison also reflects a change in how the desk ran the analysis."),
-          valueNode(r.method_changes)) : null,
+      ? audit("Research method changed", valueNode(r.method_changes)) : null,
     r.reused_decision
       ? small(
           "The item added no admitted evidence. The saved decision was reused.",
@@ -961,19 +945,15 @@ function changeView() {
     parent
       ? el(
           "div",
-          "grid",
-          comparison(
-            "Desk thesis",
-            parent.result?.judge?.thesis,
-            r.result?.judge?.thesis,
-          ),
+          "comparison-sheet",
           comparison(
             isSynthetic ? "Probability" : "Annual filing outlook",
             isSynthetic ? forecastSummary(parent.result?.forecast) : projectedFiling(parent),
             isSynthetic ? forecastSummary(r.result?.forecast) : projectedFiling(r),
           ),
+          comparison("Research summary", parent.result?.judge?.thesis, r.result?.judge?.thesis),
           comparison(
-            "Paper decision",
+            isSynthetic ? "Paper decision" : "Watchlist decision",
             parent.result?.risk?.reason,
             r.result?.risk?.reason,
           ),
@@ -986,7 +966,6 @@ function changeView() {
 function challenge() {
   const r = state.run;
   const head = heading(
-    "Research workbench",
     "Challenge this thesis",
     runMeta(),
     viewLink("Open research", "research"),
@@ -998,7 +977,7 @@ function challenge() {
     ];
   if (!["succeeded", "degraded"].includes(r.status) || !r.result?.judge)
     return [head, el("div", "empty", "Open a completed research report to create a comparison.")];
-  const form = el("form", "panel");
+  const form = el("form", "challenge-form");
   const method = el("select");
   for (const [k, v] of Object.entries(methods)) {
     const op = el("option", "", v);
@@ -1094,7 +1073,7 @@ function challenge() {
     fieldsFor();
   };
   fieldsFor();
-  const submit = el("button", "primary", "Compare with saved run →");
+  const submit = el("button", "primary", "Compare with saved run");
   submit.type = "submit";
   submit.disabled = state.busy;
   form.append(inputField("Comparison type", method), fields, submit);
@@ -1117,19 +1096,20 @@ function challenge() {
     head,
     el(
       "div",
-      "split",
+      "split challenge-layout",
       form,
-      panel(
-        over("Saved baseline"),
-        el("h2", "", r.result?.judge?.thesis || "Thesis unavailable"),
-        small(
-          "A comparison uses this saved research snapshot. A hypothetical premise stays on its own branch.",
-        ),
+      el("article", "saved-baseline",
+        el("h2", "", "Report under review"),
+        el("strong", "", companyFor(r.symbol).name),
+        p(r.result?.judge?.thesis || "Thesis unavailable"),
+        small("The original report stays in Saved runs."),
       ),
     ),
     changeView(),
   ];
 }
+let presentedView;
+let viewAnimation;
 function render() {
   state.page = ["research", "challenge", "portfolio"].includes(
     location.hash.slice(1),
@@ -1149,6 +1129,15 @@ function render() {
       .flat(Infinity)
       .filter(Boolean),
   );
+  const view = `${state.page}/${state.run?.id || "entry"}`;
+  if (presentedView !== undefined && view !== presentedView) {
+    viewAnimation?.cancel();
+    if (window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches && screen.animate) {
+      viewAnimation = screen.animate([{ transform: "translateY(5px)" }, { transform: "translateY(0)" }],
+        { duration: 180, easing: "cubic-bezier(.2,.65,.3,1)" });
+    }
+  }
+  presentedView = view;
 }
 async function fetchPortfolio() {
   if (usesFilingWatch()) {

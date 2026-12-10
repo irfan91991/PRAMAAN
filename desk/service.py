@@ -128,6 +128,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, post=False):
         path = urlsplit(self.path).path
+        assets = {"/assets/source-sans-3.woff2": "font/woff2", "/assets/fort-district.webp": "image/webp"}
+        if not post and path in assets:
+            return self.respond(200, (storage.ROOT / "ui" / path[1:]).read_bytes(), assets[path])
         if not post and path in ("/","/index.html","/style.css","/app.js"):
             filename = "index.html" if path == "/" else path[1:]
             mime = {"html":"text/html; charset=utf-8","css":"text/css","js":"text/javascript"}[filename.split(".")[-1]]
